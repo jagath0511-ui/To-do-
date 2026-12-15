@@ -6,7 +6,9 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
+  const basePath = process.env.VITE_BASE_PATH || '/';
   return {
+    base: basePath,
     plugins: [
       react(),
       tailwindcss(),
@@ -22,7 +24,7 @@ export default defineConfig(() => {
           'sw-notifications.js',
         ],
         manifest: {
-          id: '/',
+          id: basePath,
           name: 'My Day — Timetable & Reminders',
           short_name: 'My Day',
           description:
@@ -32,24 +34,24 @@ export default defineConfig(() => {
           display: 'standalone',
           display_override: ['standalone', 'minimal-ui'],
           orientation: 'portrait-primary',
-          start_url: '/?source=pwa',
-          scope: '/',
+          start_url: `${basePath}?source=pwa`,
+          scope: basePath,
           categories: ['productivity', 'education', 'utilities'],
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: `${basePath}pwa-192x192.png`,
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: `${basePath}pwa-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: `${basePath}pwa-maskable-512x512.png`,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -59,7 +61,7 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          importScripts: ['/sw-notifications.js'],
+          importScripts: [`${basePath}sw-notifications.js`],
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,

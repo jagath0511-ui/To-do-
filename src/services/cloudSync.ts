@@ -17,7 +17,9 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
+  ChallengeCategory,
   ChallengeItem,
+  ChallengeType,
   ClassReminderSettings,
   ReminderCategory,
   ReminderItem,
@@ -28,6 +30,8 @@ import type {
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 const VALID_REPEATS: RepeatRule[] = ['none', 'daily', 'weekdays', 'weekly'];
 const VALID_CATEGORIES: ReminderCategory[] = ['study', 'class', 'exam', 'personal'];
+const VALID_CHALLENGE_TYPES: ChallengeType[] = ['anytime', 'scheduled', 'checklist'];
+const VALID_CHALLENGE_CATEGORIES: ChallengeCategory[] = ['study', 'habit', 'fitness', 'personal'];
 
 function sanitizeId(raw: string): string {
   const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 120);
@@ -56,6 +60,33 @@ function sanitizeRepeat(val?: RepeatRule): RepeatRule {
 
 function sanitizeCategory(val?: ReminderCategory): ReminderCategory {
   return val && VALID_CATEGORIES.includes(val) ? val : 'study';
+}
+
+function sanitizeChallengeType(val?: ChallengeType): ChallengeType {
+  return val && VALID_CHALLENGE_TYPES.includes(val) ? val : 'anytime';
+}
+
+function sanitizeChallengeCategory(val?: ChallengeCategory): ChallengeCategory {
+  return val && VALID_CHALLENGE_CATEGORIES.includes(val) ? val : 'study';
+}
+
+function sanitizeDailyTasks(tasks?: string[]): string[] {
+  if (!Array.isArray(tasks)) return [];
+  return tasks
+    .filter((t): t is string => typeof t === 'string')
+    .map((t) => t.trim().slice(0, 120))
+    .filter((t) => t.length > 0)
+    .slice(0, 8);
+}
+
+function sanitizeDoneIndices(indices?: number[]): number[] {
+  if (!Array.isArray(indices)) return [];
+  return Array.from(
+    new Set(
+      indices
+        .filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 8)
+    )
+  ).sort((a, b) => a - b);
 }
 
 function sanitizeClassSettings(cs: ClassReminderSettings): ClassReminderSettings {
@@ -392,15 +423,31 @@ export function subscribeChallenges(
     (snapshot) => {
       const items: ChallengeItem[] = snapshot.docs.map((d) => {
         const data = d.data();
+        const dailyTasks = sanitizeDailyTasks(data.dailyTasks);
         return {
           id: d.id,
           title: String(data.title || ''),
           notes: typeof data.notes === 'string' ? data.notes : undefined,
+          challengeType: VALID_CHALLENGE_TYPES.includes(data.challengeType)
+            ? data.challengeType
+            : undefined,
+          category: VALID_CHALLENGE_CATEGORIES.includes(data.category)
+            ? data.category
+            : undefined,
+          startedDate: typeof data.startedDate === 'string' ? data.startedDate : undefined,
           targetDays: clampNumber(data.targetDays, 1, 365, 21),
           completedDates: Array.isArray(data.completedDates)
             ? data.completedDates.filter((x): x is string => typeof x === 'string' && x.length === 10)
             : [],
+          bestStreak: typeof data.bestStreak === 'number' ? data.bestStreak : undefined,
           reminderTime: typeof data.reminderTime === 'string' ? data.reminderTime : undefined,
+          durationMinutes: typeof data.durationMinutes === 'number' ? data.durationMinutes : undefined,
+          dailyTasks: dailyTasks.length > 0 ? dailyTasks : undefined,
+          dailyTaskProgressDate:
+            typeof data.dailyTaskProgressDate === 'string' ? data.dailyTaskProgressDate : undefined,
+          dailyTaskDoneIndices: Array.isArray(data.dailyTaskDoneIndices)
+            ? sanitizeDoneIndices(data.dailyTaskDoneIndices)
+            : undefined,
           postponedUntil: typeof data.postponedUntil === 'string' ? data.postponedUntil : undefined,
           nagIntervalMinutes: typeof data.nagIntervalMinutes === 'number' ? data.nagIntervalMinutes : 0,
           nagCount: typeof data.nagCount === 'number' ? data.nagCount : 0,
@@ -434,9 +481,20 @@ export async function createChallengeDoc(uid: string, item: ChallengeItem): Prom
       ownerId: uid,
       title: clampString(item.title, 160) || 'Daily challenge',
       notes: clampOptionalString(item.notes, 400),
+      challengeType: sanitizeChallengeType(item.challengeType),
+      category: sanitizeChallengeCategory(item.category),
+      startedDate: clampOptionalString(item.startedDate, 16),
       targetDays: clampNumber(item.targetDays, 1, 365, 21),
       completedDates: safeDates,
+      bestStreak: clampNumber(item.bestStreak, 0, 3650, 0),
       reminderTime: clampOptionalString(item.reminderTime, 10),
+      durationMinutes:
+        item.durationMinutes && item.durationMinutes > 0
+          ? clampNumber(item.durationMinutes, 1, 480, 30)
+          : null,
+      dailyTasks: sanitizeDailyTasks(item.dailyTasks),
+      dailyTaskProgressDate: clampOptionalString(item.dailyTaskProgressDate, 16),
+      dailyTaskDoneIndices: sanitizeDoneIndices(item.dailyTaskDoneIndices),
       postponedUntil: clampOptionalString(item.postponedUntil, 40),
       nagIntervalMinutes: clampNumber(item.nagIntervalMinutes, 0, 720, 0),
       nagCount: clampNumber(item.nagCount, 0, 1000, 0),
@@ -455,10 +513,14 @@ export async function updateChallengeDoc(
   id: string,
   patch: Partial<{
     completedDates: string[];
+    startedDate: string | null;
+    bestStreak: number;
     postponedUntil: string | null;
     notifiedDate: string | null;
     notifiedAt: string | null;
     nagCount: number;
+    dailyTaskProgressDate: string | null;
+    dailyTaskDoneIndices: number[];
   }>
 ): Promise<void> {
   const safeId = sanitizeId(id);
@@ -472,6 +534,12 @@ export async function updateChallengeDoc(
       .filter((d) => typeof d === 'string' && d.length === 10)
       .slice(-400);
   }
+  if (patch.startedDate !== undefined) {
+    payload.startedDate = clampOptionalString(patch.startedDate, 16);
+  }
+  if (patch.bestStreak !== undefined) {
+    payload.bestStreak = clampNumber(patch.bestStreak, 0, 3650, 0);
+  }
   if (patch.postponedUntil !== undefined) {
     payload.postponedUntil = clampOptionalString(patch.postponedUntil, 40);
   }
@@ -483,6 +551,12 @@ export async function updateChallengeDoc(
   }
   if (patch.nagCount !== undefined) {
     payload.nagCount = clampNumber(patch.nagCount, 0, 1000, 0);
+  }
+  if (patch.dailyTaskProgressDate !== undefined) {
+    payload.dailyTaskProgressDate = clampOptionalString(patch.dailyTaskProgressDate, 16);
+  }
+  if (patch.dailyTaskDoneIndices !== undefined) {
+    payload.dailyTaskDoneIndices = sanitizeDoneIndices(patch.dailyTaskDoneIndices);
   }
 
   try {
@@ -555,11 +629,22 @@ export async function importLocalDataToCloud(
       ownerId: uid,
       title: clampString(item.title, 160) || 'Daily challenge',
       notes: clampOptionalString(item.notes, 400),
+      challengeType: sanitizeChallengeType(item.challengeType),
+      category: sanitizeChallengeCategory(item.category),
+      startedDate: clampOptionalString(item.startedDate, 16),
       targetDays: clampNumber(item.targetDays, 1, 365, 21),
       completedDates: item.completedDates
         .filter((d) => typeof d === 'string' && d.length === 10)
         .slice(-400),
+      bestStreak: clampNumber(item.bestStreak, 0, 3650, 0),
       reminderTime: clampOptionalString(item.reminderTime, 10),
+      durationMinutes:
+        item.durationMinutes && item.durationMinutes > 0
+          ? clampNumber(item.durationMinutes, 1, 480, 30)
+          : null,
+      dailyTasks: sanitizeDailyTasks(item.dailyTasks),
+      dailyTaskProgressDate: clampOptionalString(item.dailyTaskProgressDate, 16),
+      dailyTaskDoneIndices: sanitizeDoneIndices(item.dailyTaskDoneIndices),
       postponedUntil: clampOptionalString(item.postponedUntil, 40),
       nagIntervalMinutes: clampNumber(item.nagIntervalMinutes, 0, 720, 0),
       nagCount: clampNumber(item.nagCount, 0, 1000, 0),

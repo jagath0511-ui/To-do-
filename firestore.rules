@@ -60,6 +60,34 @@ service cloud.firestore {
       return (val is int || val is float) && val >= 0 && val <= 1000;
     }
 
+    function isValidChallengeType(data) {
+      return !('challengeType' in data) || data.challengeType == null || (data.challengeType is string && data.challengeType in ['anytime', 'scheduled', 'checklist']);
+    }
+
+    function isValidChallengeCategory(data) {
+      return !('category' in data) || data.category == null || (data.category is string && data.category in ['study', 'habit', 'fitness', 'personal']);
+    }
+
+    function isValidOptionalNumber(data, key, minVal, maxVal) {
+      return !(key in data) || data[key] == null || ((data[key] is int || data[key] is float) && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isValidDailyTasks(data) {
+      return !('dailyTasks' in data) || data.dailyTasks == null || (
+        data.dailyTasks is list
+        && data.dailyTasks.size() <= 8
+        && (data.dailyTasks.size() == 0 || (data.dailyTasks[0] is string && data.dailyTasks[0].size() >= 1 && data.dailyTasks[0].size() <= 120))
+      );
+    }
+
+    function isValidDailyTaskDoneIndices(data) {
+      return !('dailyTaskDoneIndices' in data) || data.dailyTaskDoneIndices == null || (
+        data.dailyTaskDoneIndices is list
+        && data.dailyTaskDoneIndices.size() <= 8
+        && (data.dailyTaskDoneIndices.size() == 0 || (data.dailyTaskDoneIndices[0] is int && data.dailyTaskDoneIndices[0] >= 0 && data.dailyTaskDoneIndices[0] < 8))
+      );
+    }
+
     function isValidClassSettings(cs) {
       return cs is map
         && cs.keys().hasAll(['enabled', 'leadMinutes', 'mutedKeys', 'soundEnabled', 'vibrationEnabled'])
@@ -126,17 +154,25 @@ service cloud.firestore {
 
     function isValidChallenge(data, userId) {
       return data.keys().hasAll(['ownerId', 'title', 'targetDays', 'completedDates', 'nagIntervalMinutes', 'nagCount', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'title', 'notes', 'targetDays', 'completedDates', 'reminderTime', 'postponedUntil', 'nagIntervalMinutes', 'nagCount', 'notifiedDate', 'notifiedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'notes', 'challengeType', 'category', 'startedDate', 'targetDays', 'completedDates', 'bestStreak', 'reminderTime', 'durationMinutes', 'dailyTasks', 'dailyTaskProgressDate', 'dailyTaskDoneIndices', 'postponedUntil', 'nagIntervalMinutes', 'nagCount', 'notifiedDate', 'notifiedAt', 'createdAt', 'updatedAt'])
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && data.ownerId == userId
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
         && isValidOptionalString(data, 'notes', 400)
+        && isValidChallengeType(data)
+        && isValidChallengeCategory(data)
+        && isValidOptionalString(data, 'startedDate', 16)
         && (data.targetDays is int || data.targetDays is float) && data.targetDays >= 1 && data.targetDays <= 365
         && data.completedDates is list
         && data.completedDates.size() <= 400
         && (data.completedDates.size() == 0 || (data.completedDates[0] is string && data.completedDates[0].size() == 10))
+        && isValidOptionalNumber(data, 'bestStreak', 0, 3650)
         && isValidOptionalString(data, 'reminderTime', 10)
+        && isValidOptionalNumber(data, 'durationMinutes', 0, 480)
+        && isValidDailyTasks(data)
+        && isValidOptionalString(data, 'dailyTaskProgressDate', 16)
+        && isValidDailyTaskDoneIndices(data)
         && isValidOptionalString(data, 'postponedUntil', 40)
         && isValidNagInterval(data.nagIntervalMinutes)
         && isValidNagCount(data.nagCount)
@@ -290,14 +326,14 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && userProfileExists(userId)
           && (
-            // Action: Toggle daily check-in
-            incoming().diff(existing()).affectedKeys().hasOnly(['completedDates', 'postponedUntil', 'updatedAt']) ||
+            // Action: Toggle daily check-in or daily checklist sub-tasks
+            incoming().diff(existing()).affectedKeys().hasOnly(['completedDates', 'bestStreak', 'postponedUntil', 'dailyTaskProgressDate', 'dailyTaskDoneIndices', 'updatedAt']) ||
             // Action: Postpone today's reminder
             incoming().diff(existing()).affectedKeys().hasOnly(['postponedUntil', 'notifiedAt', 'nagCount', 'updatedAt']) ||
             // Action: Record notification fire
             incoming().diff(existing()).affectedKeys().hasOnly(['notifiedDate', 'notifiedAt', 'nagCount', 'updatedAt']) ||
             // Action: Reset challenge progress
-            incoming().diff(existing()).affectedKeys().hasOnly(['completedDates', 'postponedUntil', 'notifiedDate', 'notifiedAt', 'nagCount', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['completedDates', 'startedDate', 'bestStreak', 'postponedUntil', 'notifiedDate', 'notifiedAt', 'nagCount', 'dailyTaskProgressDate', 'dailyTaskDoneIndices', 'updatedAt'])
           );
 
         allow delete: if isVerifiedOwner(userId)

@@ -1,5 +1,15 @@
 import React, { useMemo } from 'react';
-import { Bell, BellOff, CalendarPlus, CheckSquare, Clock, Plus } from 'lucide-react';
+import {
+  Bell,
+  BellOff,
+  CalendarPlus,
+  Check,
+  CheckSquare,
+  Clock,
+  Flame,
+  Plus,
+  Trophy,
+} from 'lucide-react';
 import {
   buildTimetableICS,
   CLASS_DAYS,
@@ -10,7 +20,19 @@ import {
   getDayBlocks,
   toMinutes,
 } from '../data/timetable';
-import type { AppTab, ClassReminderSettings, ReminderItem, TodoItem } from '../types';
+import type {
+  AppTab,
+  ChallengeItem,
+  ClassReminderSettings,
+  ReminderItem,
+  TodoItem,
+} from '../types';
+import {
+  getChallengeStats,
+  getEffectiveChallengeType,
+  getLocalDateKey,
+  getTodayDoneTaskIndices,
+} from '../utils/challengeStreaks';
 import { formatReminderDateTime } from '../utils/notifications';
 
 interface TodayViewProps {
@@ -21,7 +43,9 @@ interface TodayViewProps {
   onToggleClassMute: (blockKey: string) => void;
   todos: TodoItem[];
   reminders: ReminderItem[];
+  challenges: ChallengeItem[];
   onToggleTodo: (id: string) => void;
+  onToggleChallengeToday: (id: string) => void;
   onNavigate: (tab: AppTab) => void;
 }
 
@@ -33,10 +57,13 @@ export const TodayView: React.FC<TodayViewProps> = ({
   onToggleClassMute,
   todos,
   reminders,
+  challenges,
   onToggleTodo,
+  onToggleChallengeToday,
   onNavigate,
 }) => {
   const todayDay = now.getDay();
+  const todayKey = getLocalDateKey(now);
   const currentMins = now.getHours() * 60 + now.getMinutes();
   const isTodaySelected = selectedDay === todayDay;
 
@@ -95,6 +122,22 @@ export const TodayView: React.FC<TodayViewProps> = ({
         .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime())
         .slice(0, 4),
     [reminders]
+  );
+
+  const todayChallenges = useMemo(() => {
+    const mapped = challenges.map((ch) => ({
+      ch,
+      stats: getChallengeStats(ch, now),
+      effectiveType: getEffectiveChallengeType(ch),
+      doneTasksCount: getTodayDoneTaskIndices(ch, todayKey).length,
+    }));
+    // Show pending challenges first, then checked-in challenges
+    return mapped.sort((a, b) => Number(a.stats.doneToday) - Number(b.stats.doneToday));
+  }, [challenges, now, todayKey]);
+
+  const challengesDoneTodayCount = useMemo(
+    () => todayChallenges.filter((item) => item.stats.doneToday).length,
+    [todayChallenges]
   );
 
   const handleExportICS = () => {
@@ -355,6 +398,94 @@ export const TodayView: React.FC<TodayViewProps> = ({
               <div className="text-xs text-[#6B6962] dark:text-[#A3A096]">Reminders</div>
             </div>
           </div>
+        </section>
+
+        {/* Today's Challenges Snapshot */}
+        <section className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1E1E1C] p-5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="text-base font-bold text-[#1D1C1A] dark:text-[#F1EFEA]">
+                Today’s challenges
+              </h3>
+              {todayChallenges.length > 0 && (
+                <p className="text-xs text-[#6B6962] dark:text-[#A3A096] tabular-nums">
+                  {challengesDoneTodayCount} of {todayChallenges.length} checked in today
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('challenges')}
+              className="min-h-[36px] inline-flex items-center gap-1 text-xs font-semibold text-[#2563EB] dark:text-[#78A6FF] hover:underline whitespace-nowrap shrink-0"
+            >
+              <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{todayChallenges.length > 0 ? 'All streaks' : 'Start one'}</span>
+            </button>
+          </div>
+
+          {todayChallenges.length === 0 ? (
+            <p className="mt-3 text-sm text-[#6B6962] dark:text-[#A3A096]">
+              No active challenges yet. Create a daily streak like Study Maths to track Day 1, Day 2, and beyond.
+            </p>
+          ) : (
+            <ul className="mt-3 divide-y divide-stone-100 dark:divide-stone-800">
+              {todayChallenges.slice(0, 5).map(({ ch, stats, effectiveType, doneTasksCount }) => {
+                const subDetail =
+                  effectiveType === 'scheduled' && ch.reminderTime
+                    ? format12h(ch.reminderTime)
+                    : effectiveType === 'checklist' && ch.dailyTasks?.length
+                      ? `${doneTasksCount}/${ch.dailyTasks.length} tasks`
+                      : 'Anytime';
+
+                return (
+                  <li
+                    key={ch.id}
+                    className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold text-[#1D1C1A] dark:text-[#F1EFEA] truncate">
+                        {ch.title}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-[#6B6962] dark:text-[#A3A096] tabular-nums">
+                        <span className="inline-flex items-center gap-1 font-semibold text-[#2563EB] dark:text-[#78A6FF]">
+                          <Flame className="h-3 w-3" aria-hidden="true" />
+                          Day {stats.currentStreak}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{subDetail}</span>
+                        {stats.bestStreak > 0 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>Best {stats.bestStreak}d</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onToggleChallengeToday(ch.id)}
+                      aria-label={
+                        stats.doneToday
+                          ? `Undo Day ${stats.currentStreak} for ${ch.title}`
+                          : `Complete Day ${stats.nextDayNumber} for ${ch.title}`
+                      }
+                      className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-xl px-3 text-xs font-semibold tabular-nums transition whitespace-nowrap shrink-0 ${
+                        stats.doneToday
+                          ? 'border border-[#2563EB]/40 bg-[#EBF2FF]/70 dark:bg-[#19243B]/70 text-[#2563EB] dark:text-[#78A6FF]'
+                          : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]'
+                      }`}
+                    >
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {stats.doneToday ? `Day ${stats.currentStreak}` : `Day ${stats.nextDayNumber}`}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </section>
 
         {/* Upcoming Reminders Snapshot */}

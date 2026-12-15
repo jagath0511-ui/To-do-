@@ -37,7 +37,12 @@ jobs:
             printf '%s' "$FIREBASE_CONFIG_CONTENT" > firebase-applet-config.json
           fi
 
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
       - name: Build offline PWA bundle
+        env:
+          VITE_BASE_PATH: /${{ github.event.repository.name }}/
         run: npm run build
 
       - name: Upload Pages artifact

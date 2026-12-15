@@ -3,7 +3,7 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { Bell, CalendarDays, CheckSquare, Moon, Sun, Trophy, Users } from 'lucide-react';
 import { AlertBanner } from './components/AlertBanner';
 import { AuthMenu } from './components/AuthMenu';
-import { ChallengesView, getLocalDateKey } from './components/ChallengesView';
+import { ChallengesView } from './components/ChallengesView';
 import { ContactsDrawer } from './components/ContactsDrawer';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { RemindersView } from './components/RemindersView';
@@ -53,6 +53,11 @@ import type {
   ThemeMode,
   TodoItem,
 } from './types';
+import {
+  computeLongestStreak,
+  getLocalDateKey,
+  getTodayDoneTaskIndices,
+} from './utils/challengeStreaks';
 import {
   dispatchPushNotification,
   getNextRepeatIso,
@@ -824,6 +829,18 @@ export default function App() {
         ? target.completedDates.filter((d) => d !== todayKey)
         : [...target.completedDates, todayKey].sort();
       const nextPostponed = hasToday ? target.postponedUntil : undefined;
+      const nextBestStreak = Math.max(
+        target.bestStreak ?? 0,
+        computeLongestStreak(nextDates)
+      );
+
+      const hasSubtasks = Boolean(target.dailyTasks && target.dailyTasks.length > 0);
+      const nextDoneIndices = hasSubtasks
+        ? hasToday
+          ? []
+          : target.dailyTasks!.map((_, idx) => idx)
+        : target.dailyTaskDoneIndices;
+      const nextProgressDate = hasSubtasks ? todayKey : target.dailyTaskProgressDate;
 
       setChallenges((prev) =>
         prev.map((ch) =>
@@ -831,7 +848,14 @@ export default function App() {
             ? {
                 ...ch,
                 completedDates: nextDates,
+                bestStreak: nextBestStreak,
                 postponedUntil: nextPostponed,
+                ...(hasSubtasks
+                  ? {
+                      dailyTaskProgressDate: nextProgressDate,
+                      dailyTaskDoneIndices: nextDoneIndices,
+                    }
+                  : {}),
               }
             : ch
         )
@@ -843,7 +867,78 @@ export default function App() {
       if (isCloudActive && uid) {
         void updateChallengeDoc(uid, id, {
           completedDates: nextDates,
+          bestStreak: nextBestStreak,
           postponedUntil: nextPostponed ?? null,
+          ...(hasSubtasks
+            ? {
+                dailyTaskProgressDate: nextProgressDate ?? null,
+                dailyTaskDoneIndices: nextDoneIndices ?? [],
+              }
+            : {}),
+        }).catch(handleSyncFailure);
+      }
+    },
+    [isCloudActive, uid, handleSyncFailure]
+  );
+
+  const handleToggleChallengeSubtask = useCallback(
+    (id: string, taskIndex: number) => {
+      const target = challengesRef.current.find((ch) => ch.id === id);
+      if (!target || !target.dailyTasks || taskIndex < 0 || taskIndex >= target.dailyTasks.length) {
+        return;
+      }
+
+      const todayKey = getLocalDateKey(new Date());
+      const currentDone = getTodayDoneTaskIndices(target, todayKey);
+      const exists = currentDone.includes(taskIndex);
+      const nextDoneIndices = exists
+        ? currentDone.filter((i) => i !== taskIndex)
+        : [...currentDone, taskIndex].sort((a, b) => a - b);
+
+      const allDone = nextDoneIndices.length === target.dailyTasks.length;
+      const hasToday = target.completedDates.includes(todayKey);
+
+      let nextDates = target.completedDates;
+      if (allDone && !hasToday) {
+        nextDates = [...target.completedDates, todayKey].sort();
+      } else if (!allDone && hasToday) {
+        nextDates = target.completedDates.filter((d) => d !== todayKey);
+      }
+
+      const nextBestStreak = Math.max(
+        target.bestStreak ?? 0,
+        computeLongestStreak(nextDates)
+      );
+      const nextPostponed = allDone ? undefined : target.postponedUntil;
+
+      setChallenges((prev) =>
+        prev.map((ch) =>
+          ch.id === id
+            ? {
+                ...ch,
+                completedDates: nextDates,
+                bestStreak: nextBestStreak,
+                postponedUntil: nextPostponed,
+                dailyTaskProgressDate: todayKey,
+                dailyTaskDoneIndices: nextDoneIndices,
+              }
+            : ch
+        )
+      );
+
+      if (allDone) {
+        setActiveAlerts((prev) =>
+          prev.filter((a) => !(a.source === 'challenge' && a.sourceId === id))
+        );
+      }
+
+      if (isCloudActive && uid) {
+        void updateChallengeDoc(uid, id, {
+          completedDates: nextDates,
+          bestStreak: nextBestStreak,
+          postponedUntil: nextPostponed ?? null,
+          dailyTaskProgressDate: todayKey,
+          dailyTaskDoneIndices: nextDoneIndices,
         }).catch(handleSyncFailure);
       }
     },
@@ -1052,10 +1147,13 @@ export default function App() {
   const handleAddChallenge = (
     item: Omit<ChallengeItem, 'id' | 'completedDates' | 'createdAt'>
   ) => {
+    const todayKey = getLocalDateKey(new Date());
     const next: ChallengeItem = {
       ...item,
       title: item.title.trim().slice(0, 160),
       notes: item.notes?.trim().slice(0, 400),
+      startedDate: item.startedDate || todayKey,
+      bestStreak: item.bestStreak ?? 0,
       id: makeId(),
       completedDates: [],
       nagCount: 0,
@@ -1069,12 +1167,17 @@ export default function App() {
   };
 
   const handleResetChallenge = (id: string) => {
+    const todayKey = getLocalDateKey(new Date());
     setChallenges((prev) =>
       prev.map((ch) =>
         ch.id === id
           ? {
               ...ch,
               completedDates: [],
+              startedDate: todayKey,
+              bestStreak: 0,
+              dailyTaskProgressDate: undefined,
+              dailyTaskDoneIndices: [],
               postponedUntil: undefined,
               notifiedDate: undefined,
               notifiedAt: undefined,
@@ -1087,6 +1190,10 @@ export default function App() {
     if (isCloudActive && uid) {
       void updateChallengeDoc(uid, id, {
         completedDates: [],
+        startedDate: todayKey,
+        bestStreak: 0,
+        dailyTaskProgressDate: null,
+        dailyTaskDoneIndices: [],
         postponedUntil: null,
         notifiedDate: null,
         notifiedAt: null,
@@ -1302,7 +1409,9 @@ export default function App() {
             onToggleClassMute={handleToggleClassMute}
             todos={todos}
             reminders={reminders}
+            challenges={challenges}
             onToggleTodo={handleToggleTodo}
+            onToggleChallengeToday={handleToggleChallengeToday}
             onNavigate={handleSwitchTab}
           />
         )}
@@ -1346,6 +1455,7 @@ export default function App() {
             onRequestNotifications={handleRequestNotifications}
             onAddChallenge={handleAddChallenge}
             onToggleToday={handleToggleChallengeToday}
+            onToggleSubtask={handleToggleChallengeSubtask}
             onPostponeChallenge={handlePostponeChallenge}
             onPostponeChallengeToIso={handlePostponeChallengeToIso}
             onResetChallenge={handleResetChallenge}

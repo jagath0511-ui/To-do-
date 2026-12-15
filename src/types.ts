@@ -34,15 +34,34 @@ export interface ReminderItem {
   createdAt: string;
 }
 
+export type ChallengeType = 'anytime' | 'scheduled' | 'checklist';
+
+export type ChallengeCategory = 'study' | 'habit' | 'fitness' | 'personal';
+
 export interface ChallengeItem {
   id: string;
   title: string;
   notes?: string;
+  /** 'anytime' (not time-bound), 'scheduled' (specific daily time), or 'checklist' (daily sub-tasks) */
+  challengeType?: ChallengeType;
+  category?: ChallengeCategory;
+  /** Local start date YYYY-MM-DD used to compute missed days on calendar */
+  startedDate?: string;
   targetDays: number;
   /** Local dates completed in YYYY-MM-DD format */
   completedDates: string[];
+  /** All-time longest consecutive day streak achieved */
+  bestStreak?: number;
   /** Daily reminder time in HH:MM (24h), optional */
   reminderTime?: string;
+  /** Optional target duration in minutes for scheduled study/habit sessions */
+  durationMinutes?: number;
+  /** Daily recurring checklist items for 'checklist' challenges (up to 8) */
+  dailyTasks?: string[];
+  /** Local date YYYY-MM-DD that dailyTaskDoneIndices applies to */
+  dailyTaskProgressDate?: string;
+  /** Indices of dailyTasks checked off on dailyTaskProgressDate */
+  dailyTaskDoneIndices?: number[];
   /** Optional one-off postponed ISO timestamp for today's reminder */
   postponedUntil?: string;
   /** Repeat alert every N minutes if today is still not marked done */

@@ -154,7 +154,7 @@
     },
     "ChallengeDoc": {
       "title": "ChallengeDoc",
-      "description": "A user's daily habit/study challenge with target days, completed dates, daily reminder time, and repeat-until-done alerts.",
+      "description": "A user's daily habit/study challenge with type, category, start date, consecutive streak history, best streak, optional daily checklist, daily reminder time, and repeat-until-done alerts.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -172,15 +172,43 @@
           "type": "string",
           "maxLength": 400
         },
+        "challengeType": {
+          "type": "string",
+          "enum": ["anytime", "scheduled", "checklist"]
+        },
+        "category": {
+          "type": "string",
+          "enum": ["study", "habit", "fitness", "personal"]
+        },
+        "startedDate": {
+          "type": "string",
+          "maxLength": 16
+        },
         "targetDays": {
           "type": "number"
         },
         "completedDates": {
           "type": "array"
         },
+        "bestStreak": {
+          "type": "number"
+        },
         "reminderTime": {
           "type": "string",
           "maxLength": 10
+        },
+        "durationMinutes": {
+          "type": "number"
+        },
+        "dailyTasks": {
+          "type": "array"
+        },
+        "dailyTaskProgressDate": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "dailyTaskDoneIndices": {
+          "type": "array"
         },
         "postponedUntil": {
           "type": "string",
