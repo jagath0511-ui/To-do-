@@ -25,16 +25,17 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npm install --legacy-peer-deps
 
       - name: Restore Firebase config from secret if not committed
-        if: ${{ hashFiles('firebase-applet-config.json') == '' && secrets.FIREBASE_APPLET_CONFIG_JSON != '' }}
         env:
           FIREBASE_CONFIG_CONTENT: ${{ secrets.FIREBASE_APPLET_CONFIG_JSON }}
-        run: printf '%s' "$FIREBASE_CONFIG_CONTENT" > firebase-applet-config.json
+        run: |
+          if [ ! -f firebase-applet-config.json ] && [ -n "$FIREBASE_CONFIG_CONTENT" ]; then
+            printf '%s' "$FIREBASE_CONFIG_CONTENT" > firebase-applet-config.json
+          fi
 
       - name: Build offline PWA bundle
         run: npm run build
