@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { Bell, CalendarDays, CheckSquare, Moon, Sun, Trophy } from 'lucide-react';
+import { Bell, CalendarDays, CheckSquare, Moon, Sun, Trophy, Users } from 'lucide-react';
 import { AlertBanner } from './components/AlertBanner';
 import { AuthMenu } from './components/AuthMenu';
 import { ChallengesView, getLocalDateKey } from './components/ChallengesView';
+import { ContactsDrawer } from './components/ContactsDrawer';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { RemindersView } from './components/RemindersView';
 import { TodayView } from './components/TodayView';
 import { TodoView } from './components/TodoView';
 import { format12h, getDayBlocks, toMinutes } from './data/timetable';
-import { auth, signInWithGoogle, signOutUser } from './firebase';
+import {
+  auth,
+  clearGoogleAccessToken,
+  getGoogleAccessToken,
+  signInWithGoogle,
+  signOutUser,
+} from './firebase';
 import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
 import {
   createChallengeDoc,
@@ -79,8 +86,12 @@ export default function App() {
   const [now, setNow] = useState<Date>(() => new Date());
   const [selectedDay, setSelectedDay] = useState<number>(() => new Date().getDay() || 1);
 
-  // Auth & cloud sync state
+  // Auth, Google Contacts in-memory token, & cloud sync state
   const [user, setUser] = useState<User | null>(null);
+  const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(() =>
+    getGoogleAccessToken()
+  );
+  const [contactsOpen, setContactsOpen] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [profileReady, setProfileReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
@@ -141,6 +152,7 @@ export default function App() {
       setAuthError(null);
       if (!nextUser) {
         setProfileReady(false);
+        setGoogleAccessToken(null);
         setTodos(loadTodos());
         setReminders(loadReminders());
         setChallenges(loadChallenges());
@@ -236,7 +248,8 @@ export default function App() {
     setAuthBusy(true);
     setAuthError(null);
     try {
-      await signInWithGoogle();
+      const { accessToken } = await signInWithGoogle();
+      setGoogleAccessToken(accessToken);
       return true;
     } catch (error) {
       const code = (error as { code?: string })?.code;
@@ -258,12 +271,18 @@ export default function App() {
     setAuthError(null);
     try {
       await signOutUser();
+      setGoogleAccessToken(null);
     } catch {
       setAuthError('Could not sign out right now. Please try again.');
     } finally {
       setAuthBusy(false);
     }
   };
+
+  const handleContactsTokenExpired = useCallback(() => {
+    clearGoogleAccessToken();
+    setGoogleAccessToken(null);
+  }, []);
 
   const handleImportLocalToCloud = async () => {
     if (!uid || !profileReady) return;
@@ -1185,6 +1204,15 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setContactsOpen(true)}
+              aria-label="Open Google Contacts"
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#1E1E1C] px-3 py-2 text-sm font-semibold text-[#1D1C1A] dark:text-[#F1EFEA] hover:border-[#2563EB] dark:hover:border-[#6B9BFF] transition whitespace-nowrap shrink-0"
+            >
+              <Users className="h-4 w-4 text-[#2563EB] dark:text-[#78A6FF]" aria-hidden="true" />
+              <span>Contacts</span>
+            </button>
             <AuthMenu
               user={user}
               authReady={authReady}
@@ -1195,6 +1223,7 @@ export default function App() {
               onSignIn={handleSignIn}
               onSignOut={handleSignOut}
               onImportLocal={handleImportLocalToCloud}
+              onOpenContacts={() => setContactsOpen(true)}
             />
             {!pwa.isInstalled && (
               <PWAInstallButton
@@ -1228,6 +1257,14 @@ export default function App() {
               <Moon className="h-4 w-4" aria-hidden="true" />
             )}
           </button>
+          <button
+            type="button"
+            onClick={() => setContactsOpen(true)}
+            aria-label="Open Google Contacts"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1E1E1C] text-[#2563EB] dark:text-[#78A6FF]"
+          >
+            <Users className="h-4 w-4" aria-hidden="true" />
+          </button>
           <AuthMenu
             user={user}
             authReady={authReady}
@@ -1238,6 +1275,7 @@ export default function App() {
             onSignIn={handleSignIn}
             onSignOut={handleSignOut}
             onImportLocal={handleImportLocalToCloud}
+            onOpenContacts={() => setContactsOpen(true)}
             compact
           />
           {!pwa.isInstalled && (
@@ -1355,6 +1393,15 @@ export default function App() {
           })}
         </div>
       </nav>
+      <ContactsDrawer
+        open={contactsOpen}
+        onClose={() => setContactsOpen(false)}
+        accessToken={googleAccessToken}
+        authBusy={authBusy}
+        onConnectGoogle={handleSignIn}
+        onTokenExpired={handleContactsTokenExpired}
+        onCreateContactReminder={handleAddReminder}
+      />
     </div>
   );
 }

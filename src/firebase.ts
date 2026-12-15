@@ -2,6 +2,7 @@ import { initializeApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
+  onAuthStateChanged,
   signInWithPopup,
   signOut,
   type User,
@@ -38,8 +39,42 @@ function createFirestoreInstance(): Firestore {
 export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 
+export const WORKSPACE_SCOPES = [
+  'https://www.googleapis.com/auth/contacts',
+  'https://www.googleapis.com/auth/contacts.other.readonly',
+  'https://www.googleapis.com/auth/contacts.readonly',
+  'https://www.googleapis.com/auth/directory.readonly',
+  'https://www.googleapis.com/auth/user.addresses.read',
+  'https://www.googleapis.com/auth/user.birthday.read',
+  'https://www.googleapis.com/auth/user.emails.read',
+  'https://www.googleapis.com/auth/user.gender.read',
+  'https://www.googleapis.com/auth/user.organization.read',
+  'https://www.googleapis.com/auth/user.phonenumbers.read',
+] as const;
+
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+for (const scope of WORKSPACE_SCOPES) {
+  googleProvider.addScope(scope);
+}
+
+// Strict in-memory OAuth access token cache (never stored in localStorage/sessionStorage)
+let cachedAccessToken: string | null = null;
+
+// Automatically clear in-memory access token whenever user signs out
+onAuthStateChanged(auth, (user) => {
+  if (!user) {
+    cachedAccessToken = null;
+  }
+});
+
+export function getGoogleAccessToken(): string | null {
+  return cachedAccessToken;
+}
+
+export function clearGoogleAccessToken(): void {
+  cachedAccessToken = null;
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -105,11 +140,14 @@ async function testConnection(): Promise<void> {
 
 void testConnection();
 
-export async function signInWithGoogle(): Promise<User> {
+export async function signInWithGoogle(): Promise<{ user: User; accessToken: string | null }> {
   const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  cachedAccessToken = credential?.accessToken ?? null;
+  return { user: result.user, accessToken: cachedAccessToken };
 }
 
 export async function signOutUser(): Promise<void> {
+  cachedAccessToken = null;
   await signOut(auth);
 }

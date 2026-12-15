@@ -9,8 +9,10 @@ import {
   Share2,
   Upload,
   User as UserIcon,
+  Users,
   X,
 } from 'lucide-react';
+import { GoogleSignInButton } from './ContactsDrawer';
 
 interface AuthMenuProps {
   user: User | null;
@@ -22,6 +24,7 @@ interface AuthMenuProps {
   onSignIn: () => Promise<boolean>;
   onSignOut: () => Promise<void>;
   onImportLocal: () => Promise<void>;
+  onOpenContacts: () => void;
   compact?: boolean;
 }
 
@@ -44,6 +47,7 @@ export const AuthMenu: React.FC<AuthMenuProps> = ({
   onSignIn,
   onSignOut,
   onImportLocal,
+  onOpenContacts,
   compact = false,
 }) => {
   const [open, setOpen] = useState(false);
@@ -167,7 +171,7 @@ export const AuthMenu: React.FC<AuthMenuProps> = ({
                   <p className="text-xs text-[#6B6962] dark:text-[#A3A096] truncate">
                     {user
                       ? user.email
-                      : 'Each person gets their own private tasks, reminders, and challenges.'}
+                      : 'Each person gets private cloud sync and Google Contacts access.'}
                   </p>
                 </div>
               </div>
@@ -200,6 +204,18 @@ export const AuthMenu: React.FC<AuthMenuProps> = ({
                     your Google account and cached offline on this device.
                   </p>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenContacts();
+                  }}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#1A1A18] px-4 py-2.5 text-sm font-semibold text-[#1D1C1A] dark:text-[#F1EFEA] hover:border-[#2563EB] dark:hover:border-[#6B9BFF] transition"
+                >
+                  <Users className="h-4 w-4 text-[#2563EB] dark:text-[#78A6FF]" aria-hidden="true" />
+                  Open Google Contacts
+                </button>
 
                 {localGuestCount > 0 && cloudItemCount === 0 && (
                   <button
@@ -252,18 +268,14 @@ export const AuthMenu: React.FC<AuthMenuProps> = ({
               </div>
             ) : (
               <div className="mt-5 space-y-3">
-                <button
-                  type="button"
+                <GoogleSignInButton
                   disabled={authBusy}
+                  label={authBusy ? 'Signing in...' : 'Sign in with Google'}
                   onClick={async () => {
                     const ok = await onSignIn();
                     if (ok) setOpen(false);
                   }}
-                  className="w-full min-h-[48px] inline-flex items-center justify-center gap-2.5 rounded-xl bg-[#2563EB] px-4 py-3 text-sm font-semibold text-white hover:bg-[#1D4ED8] active:scale-[0.99] transition disabled:opacity-60"
-                >
-                  <LogIn className="h-4 w-4" aria-hidden="true" />
-                  {authBusy ? 'Signing in...' : 'Continue with Google'}
-                </button>
+                />
 
                 <button
                   type="button"
@@ -284,7 +296,8 @@ export const AuthMenu: React.FC<AuthMenuProps> = ({
                 </button>
 
                 <p className="text-center text-xs text-[#6B6962] dark:text-[#A3A096]">
-                  Works offline even without signing in. Sign in anytime to sync across devices.
+                  Works offline even without signing in. Sign in to sync across devices and browse
+                  Google Contacts.
                 </p>
               </div>
             )}

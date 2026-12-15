@@ -30,6 +30,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Restore Firebase config from secret if not committed
+        if: ${{ hashFiles('firebase-applet-config.json') == '' && secrets.FIREBASE_APPLET_CONFIG_JSON != '' }}
+        env:
+          FIREBASE_CONFIG_CONTENT: ${{ secrets.FIREBASE_APPLET_CONFIG_JSON }}
+        run: printf '%s' "$FIREBASE_CONFIG_CONTENT" > firebase-applet-config.json
+
       - name: Build offline PWA bundle
         run: npm run build
 
