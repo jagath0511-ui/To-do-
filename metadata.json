@@ -1,0 +1,8 @@
+{
+  "name": "My Day",
+  "description": "Offline-first daily college timetable, to-do list, and date/time reminders with push notifications for iOS and Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

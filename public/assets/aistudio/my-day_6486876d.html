@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>My Day</title>
+<meta name="claude:search" content="A personal daily planner for a college student combining today’s class timetable and a to-do list. The Today tab shows only the classes for the current day with times, teacher and room and marks the current and next class. The To-Do tab lets you add, tick off, filter and delete tasks, saved on the device. Works fully offline. Light and dark themes.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f7f6f3;--card:#fff;--text:#1f1f1d;--muted:#7a7870;--line:#e6e4de;--accent:#2f6fed;--soft:#e8f0ff;--on:#fff;--danger:#c4402f;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--card:#212120;--text:#efeeea;--muted:#9a978e;--line:#34332f;--accent:#6b9bff;--soft:#1f2a44;--on:#111;--danger:#ff7b6b;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#161615;--card:#212120;--text:#efeeea;--muted:#9a978e;--line:#34332f;--accent:#6b9bff;--soft:#1f2a44;--on:#111;--danger:#ff7b6b;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+main{max-width:560px;margin:0 auto;padding:22px 16px 110px}
+h1{font-size:1.5rem;margin:0}
+.sub{color:var(--muted);margin:4px 0 16px}
+button{font:inherit;cursor:pointer}
+.nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:flex;padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));z-index:5}
+.nav button{flex:1;border:0;background:none;color:var(--muted);padding:10px 0;border-radius:10px;font-weight:600}
+.nav button.on{color:var(--accent);background:var(--soft)}
+.tabs{display:flex;gap:6px;margin-bottom:16px}
+.tabs button{flex:1;min-width:0;padding:8px 0;border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:10px}
+.tabs button.on{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
+.tabs button.today:not(.on){color:var(--accent);border-color:var(--accent)}
+.c{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:10px;border-left:5px solid var(--line)}
+.c.now{border-left-color:var(--accent);background:var(--soft)}
+.c.next{border-left-color:var(--accent)}
+.c.done{opacity:.5}
+.t{font-weight:700;font-size:1.05rem}.n{margin:2px 0 4px}.m{color:var(--muted);font-size:.9rem}
+.tag{font-size:.75rem;font-weight:700;color:var(--accent);margin-bottom:4px;text-transform:uppercase;letter-spacing:.04em}
+.empty{padding:28px 16px;text-align:center;color:var(--muted);background:var(--card);border:1px solid var(--line);border-radius:12px}
+.note{color:var(--muted);font-size:.8rem;margin-top:16px}
+.add{display:flex;gap:8px;margin-bottom:14px}
+input[type=text]{flex:1;min-width:0;padding:12px 14px;font-size:1rem;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text)}
+input[type=text]:focus{outline:2px solid var(--accent);outline-offset:1px}
+.primary{padding:0 18px;border:0;border-radius:10px;background:var(--accent);color:var(--on);font-weight:600}
+.list{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.list li{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.list li:last-child{border-bottom:0}
+.list input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);flex:none}
+.list span{flex:1;word-break:break-word}
+.list li.done span{color:var(--muted);text-decoration:line-through}
+.list li.empty{display:block;border:0;background:none}
+.del{border:0;background:none;color:var(--muted);font-size:1.3rem;line-height:1;padding:4px 8px}
+.bar{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:.9rem;color:var(--muted);flex-wrap:wrap;gap:8px}
+.fl{display:flex;gap:4px}
+.fl button{border:1px solid transparent;background:none;color:var(--muted);padding:5px 10px;border-radius:8px}
+.fl button.on{border-color:var(--line);background:var(--card);color:var(--text)}
+.clear{border:0;background:none;color:var(--muted);text-decoration:underline}
+.hide{display:none}
+</style>
+</head>
+<body>
+<main>
+<section id="vToday">
+<h1 id="h"></h1>
+<p class="sub" id="s"></p>
+<div class="tabs" id="tabs"></div>
+<div id="out"></div>
+<p class="note">Based on the timetable saved on 4 Nov 2026. It won’t update by itself if the college changes it.</p>
+</section>
+<section id="vTodo" class="hide">
+<h1>To-Do</h1>
+<p class="sub" id="ts"></p>
+<div class="add"><input type="text" id="in" placeholder="What needs doing?" maxlength="200" autocomplete="off"><button class="primary" id="addBtn">Add</button></div>
+<ul class="list" id="list"></ul>
+<div class="bar"><div class="fl" id="fl"><button data-f="all" class="on">All</button><button data-f="active">Active</button><button data-f="done">Done</button></div><button class="clear" id="clear">Clear completed</button></div>
+</section>
+</main>
+<nav class="nav"><button id="nT" class="on">Today</button><button id="nD">To-Do</button></nav>
+<script>
+const $=id=>document.getElementById(id);
+function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e}
+/* ---------- Timetable ---------- */
+const P=[["09:30","10:20"],["10:21","11:10"],["11:20","12:10"],["12:11","13:00"],["13:50","14:40"],["14:50","15:40"],["15:41","16:20"]];
+const S={BIAITL:["Business Intelligence and AI Tools Lab","Kankatala Mayuri"],DLD:["Digital Logic Design","Dr. Mahesh Babu Kota"],LAC:["Linear Algebra & Calculus","Chitturi S S N Murthy"],MP:["Modern Physics","Dr. Prasenjit Chakraborty"],EGRA:["Engineering Graphics","Dr. Dara Ram Babu"],ECSE:["Essential Cognitive Skills For Engineers-I","Dr. Mary Jyothi M"],PSCP:["Problem Solving through C Programming","Sivala Srinu"],TH26:["TH26",""]};
+const D={1:["BIAITL","BIAITL","BIAITL","BIAITL","DLD","LAC","TH26"],2:["MP","MP","LAC","ECSE","DLD","PSCP","PSCP"],3:["PSCP","LAC","DLD","MP","PSCP","PSCP","PSCP"],4:["PSCP","MP","DLD","LAC","MP","MP","MP"],5:["EGRA","EGRA","EGRA","EGRA","ECSE","ECSE","TH26"],6:["MP","MP","LAC","ECSE","DLD","PSCP","PSCP"]};
+const NAMES=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+const mins=t=>{const[a,b]=t.split(":");return +a*60+ +b};
+const f12=t=>{let[a,b]=t.split(":");a=+a;const x=a>=12?"PM":"AM";return (a%12||12)+":"+b+" "+x};
+let sel=new Date().getDay()||1;
+function blocks(day){const r=[];(D[day]||[]).forEach((c,i)=>{const l=r[r.length-1];if(l&&l.c===c&&l.j===i-1){l.j=i;l.end=P[i][1]}else r.push({c,i,j:i,start:P[i][0],end:P[i][1]})});return r}
+function renderTT(){
+  const today=new Date().getDay(),now=new Date(),nm=now.getHours()*60+now.getMinutes(),isT=sel===today;
+  $("h").textContent=isT?"Today’s classes":NAMES[sel]+"’s classes";
+  const bl=blocks(sel);
+  $("s").textContent=NAMES[sel]+(bl.length?" · "+bl.length+" class"+(bl.length>1?"es":"")+" · "+f12(bl[0].start)+" to "+f12(bl[bl.length-1].end):"");
+  const tabs=$("tabs");tabs.innerHTML="";
+  [1,2,3,4,5,6].forEach(d=>{const b=el("button",(d===sel?"on ":"")+(d===today?"today":""),NAMES[d].slice(0,3));b.onclick=()=>{sel=d;renderTT()};tabs.appendChild(b)});
+  const out=$("out");out.innerHTML="";
+  if(!bl.length){out.appendChild(el("div","empty","No classes on "+NAMES[sel]+(isT?" (today).":".")));return}
+  let ns=false;
+  bl.forEach(b=>{
+    let st="";
+    if(isT){if(nm>=mins(b.end))st="done";else if(nm>=mins(b.start))st="now";else if(!ns){st="next";ns=true}}
+    const d=el("div","c "+st);
+    if(st==="now")d.appendChild(el("div","tag","Now"));
+    if(st==="next")d.appendChild(el("div","tag","Next"));
+    d.appendChild(el("div","t",f12(b.start)+" – "+f12(b.end)));
+    const s=S[b.c];
+    d.appendChild(el("div","n",s[0]));
+    d.appendChild(el("div","m",(s[1]?s[1]+" · ":"")+(b.c==="TH26"?"Not listed in your timetable key":"Ratan Tata Bhavan, RTB-205")));
+    out.appendChild(d);
+  });
+}
+/* ---------- To-Do ---------- */
+let todos=[],filter="all";
+try{const s=localStorage.getItem("todos");if(s){const p=JSON.parse(s);if(Array.isArray(p))todos=p}}catch(e){}
+function save(){try{localStorage.setItem("todos",JSON.stringify(todos))}catch(e){}}
+function renderTodo(){
+  const left=todos.filter(t=>!t.done).length;
+  $("ts").textContent=todos.length?left+" of "+todos.length+" left":"Nothing yet. Add your first task.";
+  const shown=todos.filter(t=>filter==="all"||(filter==="done")===t.done);
+  const ul=$("list");ul.innerHTML="";
+  if(!shown.length)ul.appendChild(el("li","empty",todos.length?"No tasks in this view.":"All clear."));
+  shown.forEach(t=>{
+    const li=el("li",t.done?"done":"");
+    const cb=document.createElement("input");cb.type="checkbox";cb.checked=t.done;cb.onchange=()=>{t.done=cb.checked;save();renderTodo()};
+    const sp=el("span","",t.text);
+    const d=el("button","del","×");d.setAttribute("aria-label","Delete task");d.onclick=()=>{todos=todos.filter(x=>x.id!==t.id);save();renderTodo()};
+    li.append(cb,sp,d);ul.appendChild(li);
+  });
+  document.querySelectorAll("#fl button").forEach(b=>b.classList.toggle("on",b.dataset.f===filter));
+}
+function add(){const v=$("in").value.trim();if(!v)return;todos.unshift({id:Date.now()+Math.random(),text:v,done:false});$("in").value="";save();renderTodo()}
+$("addBtn").onclick=add;
+$("in").addEventListener("keydown",e=>{if(e.key==="Enter")add()});
+$("clear").onclick=()=>{todos=todos.filter(t=>!t.done);save();renderTodo()};
+document.querySelectorAll("#fl button").forEach(b=>b.onclick=()=>{filter=b.dataset.f;renderTodo()});
+/* ---------- Nav ---------- */
+function show(w){$("vToday").classList.toggle("hide",w!=="t");$("vTodo").classList.toggle("hide",w!=="d");$("nT").classList.toggle("on",w==="t");$("nD").classList.toggle("on",w==="d");window.scrollTo(0,0)}
+$("nT").onclick=()=>show("t");$("nD").onclick=()=>show("d");
+renderTT();renderTodo();setInterval(renderTT,30000);
+</script>
+</body>
+</html>

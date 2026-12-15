@@ -1,0 +1,233 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile and timetable notification preferences owned strictly by the signed-in user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name shown in the user account menu."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Private email address (PII, strictly owner-only)."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional profile avatar URL from Google Auth."
+        },
+        "classSettings": {
+          "type": "object",
+          "description": "Timetable class alert settings (enabled, leadMinutes, mutedKeys, soundEnabled, vibrationEnabled)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "email", "classSettings", "createdAt", "updatedAt"]
+    },
+    "TodoDoc": {
+      "title": "TodoDoc",
+      "description": "A user's personal to-do task with optional date/time reminder and repeat-until-done notification interval.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "reminderAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "repeat": {
+          "type": "string",
+          "enum": ["none", "daily", "weekdays", "weekly"]
+        },
+        "nagIntervalMinutes": {
+          "type": "number"
+        },
+        "nagCount": {
+          "type": "number"
+        },
+        "notifiedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "text", "done", "repeat", "nagIntervalMinutes", "nagCount", "createdAt", "updatedAt"]
+    },
+    "ReminderDoc": {
+      "title": "ReminderDoc",
+      "description": "A user's standalone date/time reminder with recurrence and custom repeat-until-done alert interval.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "scheduledAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "repeat": {
+          "type": "string",
+          "enum": ["none", "daily", "weekdays", "weekly"]
+        },
+        "category": {
+          "type": "string",
+          "enum": ["study", "class", "exam", "personal"]
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "nagIntervalMinutes": {
+          "type": "number"
+        },
+        "nagCount": {
+          "type": "number"
+        },
+        "notifiedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "scheduledAt", "repeat", "category", "completed", "nagIntervalMinutes", "nagCount", "createdAt", "updatedAt"]
+    },
+    "ChallengeDoc": {
+      "title": "ChallengeDoc",
+      "description": "A user's daily habit/study challenge with target days, completed dates, daily reminder time, and repeat-until-done alerts.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "targetDays": {
+          "type": "number"
+        },
+        "completedDates": {
+          "type": "array"
+        },
+        "reminderTime": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "postponedUntil": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "nagIntervalMinutes": {
+          "type": "number"
+        },
+        "nagCount": {
+          "type": "number"
+        },
+        "notifiedDate": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "notifiedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "targetDays", "completedDates", "nagIntervalMinutes", "nagCount", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and timetable reminder preferences; owner-only access."
+    },
+    "/users/{userId}/todos/{todoId}": {
+      "schema": { "$ref": "#/entities/TodoDoc" },
+      "description": "User-scoped to-do tasks and their scheduled reminders."
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/ReminderDoc" },
+      "description": "User-scoped standalone reminders."
+    },
+    "/users/{userId}/challenges/{challengeId}": {
+      "schema": { "$ref": "#/entities/ChallengeDoc" },
+      "description": "User-scoped daily challenges and streak check-ins."
+    }
+  }
+}

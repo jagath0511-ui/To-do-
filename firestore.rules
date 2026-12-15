@@ -1,0 +1,310 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function userProfileExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidRepeat(val) {
+      return val is string && val in ['none', 'daily', 'weekdays', 'weekly'];
+    }
+
+    function isValidCategory(val) {
+      return val is string && val in ['study', 'class', 'exam', 'personal'];
+    }
+
+    function isValidNagInterval(val) {
+      return (val is int || val is float) && val >= 0 && val <= 720;
+    }
+
+    function isValidNagCount(val) {
+      return (val is int || val is float) && val >= 0 && val <= 1000;
+    }
+
+    function isValidClassSettings(cs) {
+      return cs is map
+        && cs.keys().hasAll(['enabled', 'leadMinutes', 'mutedKeys', 'soundEnabled', 'vibrationEnabled'])
+        && cs.keys().hasOnly(['enabled', 'leadMinutes', 'mutedKeys', 'soundEnabled', 'vibrationEnabled'])
+        && cs.enabled is bool
+        && cs.leadMinutes in [5, 10, 15, 30]
+        && cs.mutedKeys is list
+        && cs.mutedKeys.size() <= 50
+        && (cs.mutedKeys.size() == 0 || (cs.mutedKeys[0] is string && cs.mutedKeys[0].size() <= 100))
+        && cs.soundEnabled is bool
+        && cs.vibrationEnabled is bool;
+    }
+
+    // --- Validation Blueprints (Pillar 2) ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'classSettings', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'classSettings', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && isValidOptionalString(data, 'photoURL', 500)
+        && isValidClassSettings(data.classSettings)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTodo(data, userId) {
+      return data.keys().hasAll(['ownerId', 'text', 'done', 'repeat', 'nagIntervalMinutes', 'nagCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'text', 'done', 'reminderAt', 'repeat', 'nagIntervalMinutes', 'nagCount', 'notifiedAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 300
+        && data.done is bool
+        && isValidOptionalString(data, 'reminderAt', 40)
+        && isValidRepeat(data.repeat)
+        && isValidNagInterval(data.nagIntervalMinutes)
+        && isValidNagCount(data.nagCount)
+        && isValidOptionalString(data, 'notifiedAt', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReminder(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'scheduledAt', 'repeat', 'category', 'completed', 'nagIntervalMinutes', 'nagCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'notes', 'scheduledAt', 'repeat', 'category', 'completed', 'nagIntervalMinutes', 'nagCount', 'notifiedAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && isValidOptionalString(data, 'notes', 500)
+        && data.scheduledAt is string && data.scheduledAt.size() >= 1 && data.scheduledAt.size() <= 40
+        && isValidRepeat(data.repeat)
+        && isValidCategory(data.category)
+        && data.completed is bool
+        && isValidNagInterval(data.nagIntervalMinutes)
+        && isValidNagCount(data.nagCount)
+        && isValidOptionalString(data, 'notifiedAt', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChallenge(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'targetDays', 'completedDates', 'nagIntervalMinutes', 'nagCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'notes', 'targetDays', 'completedDates', 'reminderTime', 'postponedUntil', 'nagIntervalMinutes', 'nagCount', 'notifiedDate', 'notifiedAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && isValidOptionalString(data, 'notes', 400)
+        && (data.targetDays is int || data.targetDays is float) && data.targetDays >= 1 && data.targetDays <= 365
+        && data.completedDates is list
+        && data.completedDates.size() <= 400
+        && (data.completedDates.size() == 0 || (data.completedDates[0] is string && data.completedDates[0].size() == 10))
+        && isValidOptionalString(data, 'reminderTime', 10)
+        && isValidOptionalString(data, 'postponedUntil', 40)
+        && isValidNagInterval(data.nagIntervalMinutes)
+        && isValidNagCount(data.nagCount)
+        && isValidOptionalString(data, 'notifiedDate', 16)
+        && isValidOptionalString(data, 'notifiedAt', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /users/{userId} (PII Isolated, strictly owner-only, NO list) ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update profile identity fields
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']) ||
+          // Action: Update class timetable reminder preferences
+          incoming().diff(existing()).affectedKeys().hasOnly(['classSettings', 'updatedAt']) ||
+          // Action: Refresh profile and class settings together
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'classSettings', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      // --- Subcollection: /users/{userId}/todos/{todoId} ---
+      match /todos/{todoId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(todoId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(todoId)
+          && isValidTodo(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(todoId)
+          && isValidTodo(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId)
+          && (
+            // Action: Toggle completion / repeat advance
+            incoming().diff(existing()).affectedKeys().hasOnly(['done', 'reminderAt', 'notifiedAt', 'nagCount', 'updatedAt']) ||
+            // Action: Update reminder schedule / postpone / repeat interval
+            incoming().diff(existing()).affectedKeys().hasOnly(['reminderAt', 'repeat', 'nagIntervalMinutes', 'notifiedAt', 'nagCount', 'done', 'updatedAt']) ||
+            // Action: Record fired notification / follow-up count
+            incoming().diff(existing()).affectedKeys().hasOnly(['notifiedAt', 'nagCount', 'updatedAt']) ||
+            // Action: Edit task text
+            incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(todoId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // --- Subcollection: /users/{userId}/reminders/{reminderId} ---
+      match /reminders/{reminderId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(reminderId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(reminderId)
+          && isValidReminder(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(reminderId)
+          && isValidReminder(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId)
+          && (
+            // Action: Toggle completion / reschedule recurring reminder
+            incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'scheduledAt', 'notifiedAt', 'nagCount', 'updatedAt']) ||
+            // Action: Postpone or edit schedule / repeat settings
+            incoming().diff(existing()).affectedKeys().hasOnly(['scheduledAt', 'repeat', 'nagIntervalMinutes', 'completed', 'notifiedAt', 'nagCount', 'updatedAt']) ||
+            // Action: Record notification fire
+            incoming().diff(existing()).affectedKeys().hasOnly(['notifiedAt', 'nagCount', 'updatedAt']) ||
+            // Action: Edit reminder details
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'notes', 'category', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(reminderId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // --- Subcollection: /users/{userId}/challenges/{challengeId} ---
+      match /challenges/{challengeId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(challengeId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(challengeId)
+          && isValidChallenge(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(challengeId)
+          && isValidChallenge(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId)
+          && (
+            // Action: Toggle daily check-in
+            incoming().diff(existing()).affectedKeys().hasOnly(['completedDates', 'postponedUntil', 'updatedAt']) ||
+            // Action: Postpone today's reminder
+            incoming().diff(existing()).affectedKeys().hasOnly(['postponedUntil', 'notifiedAt', 'nagCount', 'updatedAt']) ||
+            // Action: Record notification fire
+            incoming().diff(existing()).affectedKeys().hasOnly(['notifiedDate', 'notifiedAt', 'nagCount', 'updatedAt']) ||
+            // Action: Reset challenge progress
+            incoming().diff(existing()).affectedKeys().hasOnly(['completedDates', 'postponedUntil', 'notifiedDate', 'notifiedAt', 'nagCount', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(challengeId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}
