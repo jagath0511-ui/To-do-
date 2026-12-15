@@ -6,7 +6,8 @@
     "contentInset": "always"
   },
   "android": {
-    "allowMixedContent": false
+    "allowMixedContent": false,
+    "adjustMarginsForEdgeToEdge": "force"
   },
   "plugins": {
     "LocalNotifications": {

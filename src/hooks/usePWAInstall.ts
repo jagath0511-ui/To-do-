@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
+import { isNativeMobilePlatform } from '../services/localNotifications';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -8,7 +9,7 @@ interface BeforeInstallPromptEvent extends Event {
 
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState(false);
+  const [isInstalled, setIsInstalled] = useState(() => isNativeMobilePlatform());
   const [isIOS, setIsIOS] = useState(false);
   const [isAndroid, setIsAndroid] = useState(false);
   const [offlineReady, setOfflineReady] = useState(false);
@@ -16,7 +17,9 @@ export function usePWAInstall() {
   const [updateFn, setUpdateFn] = useState<((reload?: boolean) => Promise<void>) | null>(null);
 
   useEffect(() => {
+    const isNative = isNativeMobilePlatform();
     const isStandalone =
+      isNative ||
       window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
     setIsInstalled(isStandalone);
