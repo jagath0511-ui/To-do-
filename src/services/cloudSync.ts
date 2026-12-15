@@ -435,12 +435,14 @@ export function subscribeChallenges(
             ? data.category
             : undefined,
           startedDate: typeof data.startedDate === 'string' ? data.startedDate : undefined,
-          targetDays: clampNumber(data.targetDays, 1, 365, 21),
+          targetDays: clampNumber(data.targetDays, 0, 365, 0),
           completedDates: Array.isArray(data.completedDates)
             ? data.completedDates.filter((x): x is string => typeof x === 'string' && x.length === 10)
             : [],
           bestStreak: typeof data.bestStreak === 'number' ? data.bestStreak : undefined,
           reminderTime: typeof data.reminderTime === 'string' ? data.reminderTime : undefined,
+          notificationsEnabled:
+            typeof data.notificationsEnabled === 'boolean' ? data.notificationsEnabled : undefined,
           durationMinutes: typeof data.durationMinutes === 'number' ? data.durationMinutes : undefined,
           dailyTasks: dailyTasks.length > 0 ? dailyTasks : undefined,
           dailyTaskProgressDate:
@@ -484,10 +486,11 @@ export async function createChallengeDoc(uid: string, item: ChallengeItem): Prom
       challengeType: sanitizeChallengeType(item.challengeType),
       category: sanitizeChallengeCategory(item.category),
       startedDate: clampOptionalString(item.startedDate, 16),
-      targetDays: clampNumber(item.targetDays, 1, 365, 21),
+      targetDays: clampNumber(item.targetDays, 0, 365, 0),
       completedDates: safeDates,
       bestStreak: clampNumber(item.bestStreak, 0, 3650, 0),
       reminderTime: clampOptionalString(item.reminderTime, 10),
+      notificationsEnabled: Boolean(item.notificationsEnabled),
       durationMinutes:
         item.durationMinutes && item.durationMinutes > 0
           ? clampNumber(item.durationMinutes, 1, 480, 30)
@@ -632,12 +635,13 @@ export async function importLocalDataToCloud(
       challengeType: sanitizeChallengeType(item.challengeType),
       category: sanitizeChallengeCategory(item.category),
       startedDate: clampOptionalString(item.startedDate, 16),
-      targetDays: clampNumber(item.targetDays, 1, 365, 21),
+      targetDays: clampNumber(item.targetDays, 0, 365, 0),
       completedDates: item.completedDates
         .filter((d) => typeof d === 'string' && d.length === 10)
         .slice(-400),
       bestStreak: clampNumber(item.bestStreak, 0, 3650, 0),
       reminderTime: clampOptionalString(item.reminderTime, 10),
+      notificationsEnabled: Boolean(item.notificationsEnabled),
       durationMinutes:
         item.durationMinutes && item.durationMinutes > 0
           ? clampNumber(item.durationMinutes, 1, 480, 30)

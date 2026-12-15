@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  BellOff,
   BellRing,
   Calendar,
   Check,
@@ -22,6 +23,7 @@ import {
   getEffectiveChallengeType,
   getLocalDateKey,
   getTodayDoneTaskIndices,
+  isChallengeNotificationEnabled,
 } from '../utils/challengeStreaks';
 import {
   formatReminderDateTime,
@@ -37,6 +39,8 @@ interface ChallengesViewProps {
   now: Date;
   challenges: ChallengeItem[];
   notificationStatus: NotificationSupportStatus;
+  dismissedResetMap: Record<string, string>;
+  onDismissResetNotice: (challengeId: string) => void;
   onRequestNotifications: () => Promise<void>;
   onAddChallenge: (
     item: Omit<ChallengeItem, 'id' | 'completedDates' | 'createdAt'>
@@ -64,9 +68,9 @@ const CHALLENGE_MODE_OPTIONS: Array<{
   label: string;
   hint: string;
 }> = [
-  { id: 'anytime', label: 'Anytime', hint: 'Check in once any time during the day' },
-  { id: 'scheduled', label: 'Timed', hint: 'Fixed daily time with alert & duration' },
-  { id: 'checklist', label: 'Daily Tasks', hint: 'Finish a mini checklist to earn the day' },
+  { id: 'anytime', label: 'Anytime', hint: 'Come check in once anytime today — no clock needed' },
+  { id: 'scheduled', label: 'Timed', hint: 'Note your preferred daily time & session length' },
+  { id: 'checklist', label: 'Daily Tasks', hint: 'Finish a mini daily checklist to earn the day' },
 ];
 
 const CATEGORY_LABEL_MAP: Record<ChallengeCategory, string> = {
@@ -83,18 +87,20 @@ const STARTER_CHALLENGES: Array<
     title: 'Study Maths',
     challengeType: 'scheduled',
     category: 'study',
-    targetDays: 21,
+    targetDays: 0,
     reminderTime: '19:00',
+    notificationsEnabled: false,
     durationMinutes: 45,
-    nagIntervalMinutes: 5,
+    nagIntervalMinutes: 0,
     notes: 'Practice problems & formulas every evening',
-    previewMeta: 'Timed · 7:00 PM (45m) · 21 days',
+    previewMeta: 'Timed · 7:00 PM (45m) · Ongoing · Silent',
   },
   {
     title: 'Evening Study Routine',
     challengeType: 'checklist',
     category: 'study',
-    targetDays: 14,
+    targetDays: 0,
+    notificationsEnabled: false,
     dailyTasks: [
       'Review today’s lecture notes',
       'Solve 3 practice questions',
@@ -102,16 +108,17 @@ const STARTER_CHALLENGES: Array<
     ],
     nagIntervalMinutes: 0,
     notes: 'Check off all 3 tasks to earn your daily streak',
-    previewMeta: 'Daily Tasks · 3 sub-tasks · 14 days',
+    previewMeta: 'Daily Tasks · 3 sub-tasks · Ongoing · Silent',
   },
   {
     title: 'Read 10 Pages Daily',
     challengeType: 'anytime',
     category: 'habit',
-    targetDays: 30,
+    targetDays: 0,
+    notificationsEnabled: false,
     nagIntervalMinutes: 0,
     notes: 'Complete anytime before bed — no fixed clock required',
-    previewMeta: 'Anytime · No fixed time · 30 days',
+    previewMeta: 'Anytime · Ongoing · Silent',
   },
 ];
 
@@ -131,6 +138,8 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
   now,
   challenges,
   notificationStatus,
+  dismissedResetMap,
+  onDismissResetNotice,
   onRequestNotifications,
   onAddChallenge,
   onToggleToday,
@@ -140,15 +149,16 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
   onResetChallenge,
   onDeleteChallenge,
 }) => {
+  // Defaults: Anytime, Ongoing (targetDays = 0), and Silent (notificationsEnabled = false)
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
-  const [challengeType, setChallengeType] = useState<ChallengeType>('scheduled');
+  const [challengeType, setChallengeType] = useState<ChallengeType>('anytime');
   const [category, setCategory] = useState<ChallengeCategory>('study');
-  const [targetDays, setTargetDays] = useState<number>(21);
+  const [targetDays, setTargetDays] = useState<number>(0);
   const [durationMinutes, setDurationMinutes] = useState<number>(45);
-  const [enableReminder, setEnableReminder] = useState<boolean>(true);
+  const [enableNotifications, setEnableNotifications] = useState<boolean>(false);
   const [reminderTime, setReminderTime] = useState<string>('19:00');
-  const [nagEnabled, setNagEnabled] = useState<boolean>(true);
+  const [nagEnabled, setNagEnabled] = useState<boolean>(false);
   const [nagMinutes, setNagMinutes] = useState<number>(5);
   const [dailyTasks, setDailyTasks] = useState<string[]>([
     'Review today’s notes',
@@ -171,8 +181,14 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
         stats: getChallengeStats(ch, now),
         effectiveType: getEffectiveChallengeType(ch),
         effectiveCategory: getEffectiveChallengeCategory(ch),
+        notifyOn: isChallengeNotificationEnabled(ch),
       })),
     [challenges, now]
+  );
+
+  const anyNotifiedChallenge = useMemo(
+    () => challengeStatsList.some((item) => item.notifyOn),
+    [challengeStatsList]
   );
 
   const summary = useMemo(() => {
@@ -195,11 +211,6 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
   const handleModeChange = (nextMode: ChallengeType) => {
     setChallengeType(nextMode);
     setFormError('');
-    if (nextMode === 'scheduled') {
-      setEnableReminder(true);
-    } else {
-      setEnableReminder(false);
-    }
   };
 
   const handleAddSubtask = () => {
@@ -232,7 +243,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
       return;
     }
 
-    const useTimeAlert = challengeType === 'scheduled' || enableReminder;
+    const hasTime = challengeType === 'scheduled' || enableNotifications;
 
     onAddChallenge({
       title: trimmed,
@@ -240,13 +251,14 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
       challengeType,
       category,
       startedDate: todayKey,
-      targetDays: Math.max(1, Math.min(365, targetDays)),
+      targetDays: Math.max(0, Math.min(365, targetDays)),
       bestStreak: 0,
-      reminderTime: useTimeAlert ? reminderTime : undefined,
+      reminderTime: hasTime ? reminderTime : undefined,
+      notificationsEnabled: enableNotifications,
       durationMinutes:
         challengeType === 'scheduled' && durationMinutes > 0 ? durationMinutes : undefined,
       dailyTasks: cleanedTasks,
-      nagIntervalMinutes: useTimeAlert && nagEnabled ? nagMinutes : 0,
+      nagIntervalMinutes: enableNotifications && nagEnabled ? nagMinutes : 0,
     });
 
     setTitle('');
@@ -277,8 +289,8 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
           </h1>
           <p className="mt-1.5 text-sm text-[#6B6962] dark:text-[#A3A096] tabular-nums">
             {challenges.length > 0
-              ? `${summary.completedToday} of ${challenges.length} checked in today · Miss a day and streak resets to Day 0.`
-              : 'Track Day 1, Day 2, Day 3 streaks for timed study sessions, anytime habits, or daily task goals.'}
+              ? `${summary.completedToday} of ${challenges.length} checked in today · Miss a day and streak auto-resets to Day 0.`
+              : 'Personal daily streaks — silent by default, ongoing or target-based, tracking Day 1, Day 2, Day 3.'}
           </p>
         </div>
 
@@ -306,15 +318,16 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
           </div>
         )}
 
-        {notificationStatus === 'default' && (
+        {/* Only prompt for notification permission if user opted into notifications on a challenge */}
+        {notificationStatus === 'default' && anyNotifiedChallenge && (
           <div className="mt-4 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1E1E1C] p-4 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-sm font-semibold text-[#1D1C1A] dark:text-[#F1EFEA]">
                 <BellRing className="h-4 w-4 text-[#2563EB] dark:text-[#78A6FF]" aria-hidden="true" />
-                <span>Enable challenge notifications</span>
+                <span>Enable opted-in alerts</span>
               </div>
               <p className="mt-0.5 text-xs text-[#6B6962] dark:text-[#A3A096]">
-                Get daily nudges at your challenge time until you check in.
+                Allow notifications for the challenges where you turned alerts on.
               </p>
             </div>
             <button
@@ -409,12 +422,23 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
             </div>
           </div>
 
-          {/* Target Days */}
+          {/* Target Days (Ongoing default + optional targets) */}
           <div>
             <span className="block text-xs font-medium text-[#6B6962] dark:text-[#A3A096] mb-1.5">
               Target days
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setTargetDays(0)}
+                className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold transition whitespace-nowrap ${
+                  targetDays === 0
+                    ? 'bg-[#2563EB] text-white'
+                    : 'border border-stone-200 dark:border-stone-700 bg-[#F7F6F3] dark:bg-[#141413] text-[#57554F] dark:text-[#C4C1B8]'
+                }`}
+              >
+                Ongoing
+              </button>
               {TARGET_DAY_PRESETS.map((days) => (
                 <button
                   key={days}
@@ -435,16 +459,27 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                   type="number"
                   min={1}
                   max={365}
-                  value={targetDays}
-                  onChange={(e) =>
-                    setTargetDays(Math.max(1, Math.min(365, parseInt(e.target.value, 10) || 1)))
-                  }
+                  value={targetDays === 0 ? '' : targetDays}
+                  placeholder="—"
+                  onChange={(e) => {
+                    const val = parseInt(e.target.value, 10);
+                    if (Number.isNaN(val) || val <= 0) {
+                      setTargetDays(0);
+                    } else {
+                      setTargetDays(Math.min(365, val));
+                    }
+                  }}
                   aria-label="Custom target days"
-                  className="w-12 bg-transparent text-xs font-semibold tabular-nums text-center text-[#1D1C1A] dark:text-[#F1EFEA] focus:outline-none"
+                  className="w-11 bg-transparent text-xs font-semibold tabular-nums text-center text-[#1D1C1A] dark:text-[#F1EFEA] placeholder:text-[#8E8B82] focus:outline-none"
                 />
                 <span className="text-[11px] text-[#6B6962] dark:text-[#A3A096]">days</span>
               </div>
             </div>
+            <p className="mt-1.5 text-[11px] text-[#6B6962] dark:text-[#A3A096]">
+              {targetDays === 0
+                ? 'Ongoing streak — keeps counting Day 1, Day 2, Day 3 with no end limit.'
+                : `Fixed goal — tracks progress toward ${targetDays} completed days.`}
+            </p>
           </div>
 
           {/* Daily Checklist Tasks Editor (only in checklist mode) */}
@@ -509,12 +544,12 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
             </div>
           )}
 
-          {/* Scheduled Time & Duration OR Optional Reminder */}
-          {challengeType === 'scheduled' ? (
+          {/* Timed mode preferred schedule (silent by default) */}
+          {challengeType === 'scheduled' && (
             <div className="space-y-3 pt-1">
               <label className="block">
                 <span className="text-xs font-medium text-[#6B6962] dark:text-[#A3A096]">
-                  Daily challenge time
+                  Daily personal time
                 </span>
                 <input
                   type="time"
@@ -545,32 +580,34 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                   ))}
                 </div>
               </div>
-
-              <NagIntervalControl
-                enabled={nagEnabled}
-                minutes={nagMinutes}
-                onChangeEnabled={setNagEnabled}
-                onChangeMinutes={setNagMinutes}
-                label="If not checked in today, notify again every"
-              />
             </div>
-          ) : (
-            <div className="space-y-3 pt-1">
-              <label className="flex items-center justify-between gap-3 text-xs sm:text-sm font-medium text-[#1D1C1A] dark:text-[#F1EFEA] min-h-[36px]">
-                <span>Optional daily nudge alert</span>
-                <input
-                  type="checkbox"
-                  checked={enableReminder}
-                  onChange={(e) => setEnableReminder(e.target.checked)}
-                  className="h-4 w-4 accent-[#2563EB]"
-                />
-              </label>
+          )}
 
-              {enableReminder && (
-                <>
+          {/* Opt-in notification toggle (OFF by default across ALL modes) */}
+          <div className="space-y-3 pt-1 border-t border-stone-100 dark:border-stone-800/80">
+            <label className="flex items-start justify-between gap-3 pt-2 cursor-pointer">
+              <div className="min-w-0">
+                <span className="block text-xs sm:text-sm font-medium text-[#1D1C1A] dark:text-[#F1EFEA]">
+                  Notify me daily (optional)
+                </span>
+                <span className="block text-[11px] text-[#6B6962] dark:text-[#A3A096]">
+                  Off by default — no alerts or calling; check in on your own.
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                checked={enableNotifications}
+                onChange={(e) => setEnableNotifications(e.target.checked)}
+                className="h-4 w-4 mt-1 accent-[#2563EB] shrink-0"
+              />
+            </label>
+
+            {enableNotifications && (
+              <>
+                {challengeType !== 'scheduled' && (
                   <label className="block">
                     <span className="text-xs font-medium text-[#6B6962] dark:text-[#A3A096]">
-                      Reminder time
+                      Notification time
                     </span>
                     <input
                       type="time"
@@ -579,18 +616,18 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                       className="mt-1 w-full min-h-[44px] rounded-xl border border-stone-200 dark:border-stone-700 bg-[#F7F6F3] dark:bg-[#141413] px-3 text-sm text-[#1D1C1A] dark:text-[#F1EFEA]"
                     />
                   </label>
+                )}
 
-                  <NagIntervalControl
-                    enabled={nagEnabled}
-                    minutes={nagMinutes}
-                    onChangeEnabled={setNagEnabled}
-                    onChangeMinutes={setNagMinutes}
-                    label="If not checked in today, notify again every"
-                  />
-                </>
-              )}
-            </div>
-          )}
+                <NagIntervalControl
+                  enabled={nagEnabled}
+                  minutes={nagMinutes}
+                  onChangeEnabled={setNagEnabled}
+                  onChangeMinutes={setNagMinutes}
+                  label="If not checked in today, notify again every"
+                />
+              </>
+            )}
+          </div>
 
           {/* Notes */}
           <div>
@@ -635,7 +672,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                 Start your Day 1 streak
               </h2>
               <p className="mt-1 text-xs text-[#6B6962] dark:text-[#A3A096]">
-                Pick a starter challenge below or build a timed, anytime, or daily-task goal.
+                All starters are ongoing and silent — come back each day to climb Day 1, Day 2, Day 3.
               </p>
             </div>
 
@@ -711,10 +748,14 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
               </div>
             ) : (
               <div className="space-y-4">
-                {filteredChallenges.map(({ ch, stats, effectiveType, effectiveCategory }) => {
-                  const pct = Math.min(100, Math.round((stats.totalCompleted / ch.targetDays) * 100));
-                  const isGoalComplete = stats.totalCompleted >= ch.targetDays;
+                {filteredChallenges.map(({ ch, stats, effectiveType, effectiveCategory, notifyOn }) => {
+                  const hasTarget = ch.targetDays > 0;
+                  const pct = hasTarget
+                    ? Math.min(100, Math.round((stats.totalCompleted / ch.targetDays) * 100))
+                    : 0;
+                  const isGoalComplete = hasTarget && stats.totalCompleted >= ch.targetDays;
                   const hasActivePostpone =
+                    notifyOn &&
                     !stats.doneToday &&
                     ch.postponedUntil &&
                     new Date(ch.postponedUntil).getTime() > now.getTime();
@@ -723,6 +764,8 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                   const todayDoneTasks = getTodayDoneTaskIndices(ch, todayKey);
                   const hasChecklist =
                     effectiveType === 'checklist' && ch.dailyTasks && ch.dailyTasks.length > 0;
+                  const showCardResetNotice =
+                    stats.wasResetByMiss && dismissedResetMap[ch.id] !== todayKey;
 
                   const modeLabel =
                     effectiveType === 'scheduled'
@@ -733,8 +776,8 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                         : 'Timed'
                       : effectiveType === 'checklist'
                         ? `${todayDoneTasks.length}/${ch.dailyTasks?.length ?? 0} tasks today`
-                        : ch.reminderTime
-                          ? `Anytime · Nudge ${format12h(ch.reminderTime)}`
+                        : notifyOn && ch.reminderTime
+                          ? `Anytime · Alert ${format12h(ch.reminderTime)}`
                           : 'Anytime daily';
 
                   return (
@@ -786,9 +829,25 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                             <span aria-hidden="true">·</span>
                             <span>{modeLabel}</span>
                             <span aria-hidden="true">·</span>
-                            <span>
-                              {stats.totalCompleted} / {ch.targetDays} days ({pct}%)
-                            </span>
+                            {hasTarget ? (
+                              <span>
+                                {stats.totalCompleted} / {ch.targetDays} days ({pct}%)
+                              </span>
+                            ) : (
+                              <span>
+                                Ongoing · {stats.totalCompleted}{' '}
+                                {stats.totalCompleted === 1 ? 'day' : 'days'} total
+                              </span>
+                            )}
+                            {!notifyOn && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="inline-flex items-center gap-1">
+                                  <BellOff className="h-3 w-3" aria-hidden="true" />
+                                  Silent
+                                </span>
+                              </>
+                            )}
                             {stats.missedDaysCount > 0 && (
                               <>
                                 <span aria-hidden="true">·</span>
@@ -808,36 +867,54 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                             )}
                           </div>
 
-                          {/* Missed-day reset transparency notice */}
-                          {stats.wasResetByMiss && (
-                            <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-[#C4402F]/25 dark:border-[#FF7B6B]/25 bg-[#FDECE9]/75 dark:bg-[#3A1E1B]/60 px-3 py-2 text-xs text-[#9F2E20] dark:text-[#FFA398]">
-                              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-                              <span>
-                                Streak reset to 0 after a missed day — check in today to start fresh on{' '}
-                                <strong className="font-semibold">Day 1</strong> (your{' '}
-                                <span className="tabular-nums">{stats.bestStreak}-day</span> best is saved).
-                              </span>
+                          {/* Missed-day auto-reset message inside card (until dismissed or checked in) */}
+                          {showCardResetNotice && (
+                            <div className="mt-2.5 flex items-start justify-between gap-2 rounded-xl border border-[#C4402F]/25 dark:border-[#FF7B6B]/25 bg-[#FDECE9]/80 dark:bg-[#3A1E1B]/65 px-3 py-2.5 text-xs text-[#9F2E20] dark:text-[#FFA398]">
+                              <div className="flex items-start gap-2 min-w-0">
+                                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                                <span>
+                                  <strong className="font-semibold">
+                                    You didn’t check in yesterday — streak auto-reset to Day 0.
+                                  </strong>{' '}
+                                  Complete today to start Day 1 fresh (Best:{' '}
+                                  <span className="tabular-nums">{stats.bestStreak}d</span> saved).
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => onDismissResetNotice(ch.id)}
+                                aria-label={`Dismiss missed-day notice for ${ch.title}`}
+                                className="min-h-[32px] min-w-[32px] -mr-1 -mt-1 flex items-center justify-center rounded-lg text-[#9F2E20] dark:text-[#FFA398] hover:bg-black/5 dark:hover:bg-white/10 transition shrink-0"
+                              >
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
                             </div>
                           )}
 
-                          {/* Active postpone / nag status */}
-                          {(hasActivePostpone ||
-                            (ch.reminderTime && ch.nagIntervalMinutes && ch.nagIntervalMinutes > 0)) && (
-                            <div className="mt-1.5 text-xs text-[#6B6962] dark:text-[#A3A096] tabular-nums">
-                              {hasActivePostpone
-                                ? `Postponed to ${formatReminderDateTime(ch.postponedUntil!, now)}`
-                                : `Repeats every ${ch.nagIntervalMinutes}m after ${format12h(
-                                    ch.reminderTime!
-                                  )} until checked in`}
-                            </div>
-                          )}
+                          {/* Active postpone / nag status ONLY when user opted into notifications */}
+                          {notifyOn &&
+                            (hasActivePostpone ||
+                              (ch.reminderTime &&
+                                ch.nagIntervalMinutes &&
+                                ch.nagIntervalMinutes > 0)) && (
+                              <div className="mt-1.5 text-xs text-[#6B6962] dark:text-[#A3A096] tabular-nums">
+                                {hasActivePostpone
+                                  ? `Postponed to ${formatReminderDateTime(ch.postponedUntil!, now)}`
+                                  : `Repeats every ${ch.nagIntervalMinutes}m after ${format12h(
+                                      ch.reminderTime!
+                                    )} until checked in`}
+                              </div>
+                            )}
 
                           {/* Daily Checklist Sub-tasks */}
                           {hasChecklist && (
                             <div className="mt-3 rounded-xl border border-stone-200/90 dark:border-stone-800 bg-[#F7F6F3] dark:bg-[#141413] p-3 space-y-1">
                               <div className="flex items-center justify-between text-[11px] font-semibold text-[#6B6962] dark:text-[#A3A096] pb-1">
                                 <span className="inline-flex items-center gap-1.5">
-                                  <ListChecks className="h-3.5 w-3.5 text-[#2563EB] dark:text-[#78A6FF]" aria-hidden="true" />
+                                  <ListChecks
+                                    className="h-3.5 w-3.5 text-[#2563EB] dark:text-[#78A6FF]"
+                                    aria-hidden="true"
+                                  />
                                   Today’s tasks
                                 </span>
                                 <span className="tabular-nums">
@@ -872,13 +949,15 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                             </div>
                           )}
 
-                          {/* Target Progress Bar */}
-                          <div className="mt-3 h-1.5 w-full rounded-full bg-stone-200 dark:bg-stone-800 overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-[#2563EB] dark:bg-[#6B9BFF] transition-all"
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
+                          {/* Target Progress Bar (ONLY when a fixed day target > 0 is set) */}
+                          {hasTarget && (
+                            <div className="mt-3 h-1.5 w-full rounded-full bg-stone-200 dark:bg-stone-800 overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-[#2563EB] dark:bg-[#6B9BFF] transition-all"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          )}
 
                           {/* Compact Last 7 Days Strip */}
                           <div className="mt-3 flex items-center gap-1.5">
@@ -956,7 +1035,7 @@ export const ChallengesView: React.FC<ChallengesViewProps> = ({
                               <span>{isCalendarOpen ? 'Hide calendar' : 'Calendar'}</span>
                             </button>
 
-                            {!stats.doneToday && ch.reminderTime && (
+                            {notifyOn && !stats.doneToday && ch.reminderTime && (
                               <button
                                 type="button"
                                 onClick={() =>

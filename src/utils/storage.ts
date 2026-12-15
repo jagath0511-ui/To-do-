@@ -13,6 +13,7 @@ const KEYS = {
   CLASS_SETTINGS: 'myday_class_settings_v1',
   THEME: 'myday_theme',
   FIRED_CLASS_ALERTS: 'myday_fired_class_alerts_v1',
+  DISMISSED_CHALLENGE_RESETS: 'myday_dismissed_challenge_resets_v1',
 } as const;
 
 export const DEFAULT_CLASS_SETTINGS: ClassReminderSettings = {
@@ -93,21 +94,58 @@ export function loadChallenges(): ChallengeItem[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.map((item) => ({
-      id: String(item.id ?? `${Date.now()}-${Math.random()}`),
-      title: String(item.title ?? ''),
-      notes: item.notes || undefined,
-      targetDays: Math.max(1, Number(item.targetDays) || 21),
-      completedDates: Array.isArray(item.completedDates) ? item.completedDates.map(String) : [],
-      reminderTime: item.reminderTime || undefined,
-      postponedUntil: item.postponedUntil || undefined,
-      nagIntervalMinutes:
-        typeof item.nagIntervalMinutes === 'number' ? item.nagIntervalMinutes : undefined,
-      nagCount: typeof item.nagCount === 'number' ? item.nagCount : undefined,
-      notifiedDate: item.notifiedDate || undefined,
-      notifiedAt: item.notifiedAt || undefined,
-      createdAt: item.createdAt || new Date().toISOString(),
-    }));
+    return parsed.map((item) => {
+      const parsedTarget =
+        typeof item.targetDays === 'number' && !Number.isNaN(item.targetDays)
+          ? Math.max(0, Math.min(365, Math.round(item.targetDays)))
+          : 0;
+      return {
+        id: String(item.id ?? `${Date.now()}-${Math.random()}`),
+        title: String(item.title ?? ''),
+        notes: item.notes || undefined,
+        challengeType:
+          item.challengeType === 'anytime' ||
+          item.challengeType === 'scheduled' ||
+          item.challengeType === 'checklist'
+            ? item.challengeType
+            : undefined,
+        category:
+          item.category === 'study' ||
+          item.category === 'habit' ||
+          item.category === 'fitness' ||
+          item.category === 'personal'
+            ? item.category
+            : undefined,
+        startedDate: typeof item.startedDate === 'string' ? item.startedDate : undefined,
+        targetDays: parsedTarget,
+        completedDates: Array.isArray(item.completedDates) ? item.completedDates.map(String) : [],
+        bestStreak: typeof item.bestStreak === 'number' ? item.bestStreak : undefined,
+        reminderTime: item.reminderTime || undefined,
+        notificationsEnabled:
+          typeof item.notificationsEnabled === 'boolean' ? item.notificationsEnabled : undefined,
+        durationMinutes:
+          typeof item.durationMinutes === 'number' && item.durationMinutes > 0
+            ? item.durationMinutes
+            : undefined,
+        dailyTasks: Array.isArray(item.dailyTasks)
+          ? item.dailyTasks.map(String).filter(Boolean).slice(0, 8)
+          : undefined,
+        dailyTaskProgressDate:
+          typeof item.dailyTaskProgressDate === 'string' ? item.dailyTaskProgressDate : undefined,
+        dailyTaskDoneIndices: Array.isArray(item.dailyTaskDoneIndices)
+          ? item.dailyTaskDoneIndices
+              .map(Number)
+              .filter((n: number) => Number.isInteger(n) && n >= 0 && n < 8)
+          : undefined,
+        postponedUntil: item.postponedUntil || undefined,
+        nagIntervalMinutes:
+          typeof item.nagIntervalMinutes === 'number' ? item.nagIntervalMinutes : undefined,
+        nagCount: typeof item.nagCount === 'number' ? item.nagCount : undefined,
+        notifiedDate: item.notifiedDate || undefined,
+        notifiedAt: item.notifiedAt || undefined,
+        createdAt: item.createdAt || new Date().toISOString(),
+      };
+    });
   } catch {
     return [];
   }
@@ -170,6 +208,25 @@ export function loadFiredClassAlerts(): Record<string, string> {
 export function saveFiredClassAlerts(map: Record<string, string>): void {
   try {
     localStorage.setItem(KEYS.FIRED_CLASS_ALERTS, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadDismissedChallengeResets(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(KEYS.DISMISSED_CHALLENGE_RESETS);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveDismissedChallengeResets(map: Record<string, string>): void {
+  try {
+    localStorage.setItem(KEYS.DISMISSED_CHALLENGE_RESETS, JSON.stringify(map));
   } catch {
     // ignore
   }

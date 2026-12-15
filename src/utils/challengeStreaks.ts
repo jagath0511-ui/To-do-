@@ -55,6 +55,18 @@ export function getEffectiveChallengeCategory(ch: ChallengeItem): ChallengeCateg
 }
 
 /**
+ * Returns true ONLY when the user explicitly opted into notifications for this challenge.
+ * Newly created challenges default to notificationsEnabled: false (silent personal mode).
+ */
+export function isChallengeNotificationEnabled(ch: ChallengeItem): boolean {
+  if (typeof ch.notificationsEnabled === 'boolean') {
+    return ch.notificationsEnabled && Boolean(ch.reminderTime);
+  }
+  // Backward compatibility for older challenges created before notificationsEnabled existed
+  return Boolean(ch.reminderTime);
+}
+
+/**
  * Computes active consecutive streak as of `today`.
  * Strict reset rule: if neither today nor yesterday is completed, active streak is 0.
  */
@@ -110,18 +122,23 @@ export interface ChallengeStreakStats {
   missedDaysCount: number;
   /** True when user had completed days previously, missed yesterday, and hasn't checked in today yet */
   wasResetByMiss: boolean;
+  /** Most recent completed YYYY-MM-DD date, if any */
+  lastCompletedDate?: string;
   startDateKey: string;
 }
 
 export function getChallengeStats(ch: ChallengeItem, now: Date): ChallengeStreakStats {
   const todayKey = getLocalDateKey(now);
   const startDateKey = getChallengeStartDateKey(ch);
-  const uniqueSet = new Set(ch.completedDates);
+  const uniqueSorted = Array.from(new Set(ch.completedDates)).sort();
+  const uniqueSet = new Set(uniqueSorted);
   const doneToday = uniqueSet.has(todayKey);
   const currentStreak = computeCurrentStreak(ch.completedDates, now);
   const computedBest = computeLongestStreak(ch.completedDates);
   const bestStreak = Math.max(ch.bestStreak ?? 0, computedBest, currentStreak);
   const nextDayNumber = doneToday ? currentStreak : currentStreak + 1;
+  const lastCompletedDate =
+    uniqueSorted.length > 0 ? uniqueSorted[uniqueSorted.length - 1] : undefined;
 
   // Count missed calendar days strictly between startDateKey and yesterday (inclusive)
   let missedDaysCount = 0;
@@ -148,6 +165,7 @@ export function getChallengeStats(ch: ChallengeItem, now: Date): ChallengeStreak
     totalCompleted: uniqueSet.size,
     missedDaysCount,
     wasResetByMiss,
+    lastCompletedDate,
     startDateKey,
   };
 }

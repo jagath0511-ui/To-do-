@@ -47,13 +47,16 @@ export interface ChallengeItem {
   category?: ChallengeCategory;
   /** Local start date YYYY-MM-DD used to compute missed days on calendar */
   startedDate?: string;
+  /** 0 = Ongoing (no fixed day limit); 1-365 = optional fixed day target */
   targetDays: number;
   /** Local dates completed in YYYY-MM-DD format */
   completedDates: string[];
   /** All-time longest consecutive day streak achieved */
   bestStreak?: number;
-  /** Daily reminder time in HH:MM (24h), optional */
+  /** Daily time in HH:MM (24h), optional (can be silent or paired with notificationsEnabled) */
   reminderTime?: string;
+  /** Explicit opt-in for challenge notifications/alerts (false = silent personal streak) */
+  notificationsEnabled?: boolean;
   /** Optional target duration in minutes for scheduled study/habit sessions */
   durationMinutes?: number;
   /** Daily recurring checklist items for 'checklist' challenges (up to 8) */

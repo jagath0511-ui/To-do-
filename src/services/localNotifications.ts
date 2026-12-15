@@ -8,6 +8,7 @@ import type {
   RepeatRule,
   TodoItem,
 } from '../types';
+import { isChallengeNotificationEnabled } from '../utils/challengeStreaks';
 import {
   dispatchPushNotification,
   getNotificationStatus,
@@ -159,6 +160,7 @@ export function getChallengeDueTimeForDate(
 ): number | null {
   const todayKey = getLocalDateKey(now);
   if (challenge.completedDates.includes(todayKey)) return null;
+  if (!isChallengeNotificationEnabled(challenge)) return null;
 
   if (challenge.postponedUntil) {
     const pMs = new Date(challenge.postponedUntil).getTime();

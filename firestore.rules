@@ -72,6 +72,10 @@ service cloud.firestore {
       return !(key in data) || data[key] == null || ((data[key] is int || data[key] is float) && data[key] >= minVal && data[key] <= maxVal);
     }
 
+    function isValidOptionalBool(data, key) {
+      return !(key in data) || data[key] == null || data[key] is bool;
+    }
+
     function isValidDailyTasks(data) {
       return !('dailyTasks' in data) || data.dailyTasks == null || (
         data.dailyTasks is list
@@ -154,7 +158,7 @@ service cloud.firestore {
 
     function isValidChallenge(data, userId) {
       return data.keys().hasAll(['ownerId', 'title', 'targetDays', 'completedDates', 'nagIntervalMinutes', 'nagCount', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'title', 'notes', 'challengeType', 'category', 'startedDate', 'targetDays', 'completedDates', 'bestStreak', 'reminderTime', 'durationMinutes', 'dailyTasks', 'dailyTaskProgressDate', 'dailyTaskDoneIndices', 'postponedUntil', 'nagIntervalMinutes', 'nagCount', 'notifiedDate', 'notifiedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'notes', 'challengeType', 'category', 'startedDate', 'targetDays', 'completedDates', 'bestStreak', 'reminderTime', 'notificationsEnabled', 'durationMinutes', 'dailyTasks', 'dailyTaskProgressDate', 'dailyTaskDoneIndices', 'postponedUntil', 'nagIntervalMinutes', 'nagCount', 'notifiedDate', 'notifiedAt', 'createdAt', 'updatedAt'])
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
         && data.ownerId == userId
@@ -163,12 +167,13 @@ service cloud.firestore {
         && isValidChallengeType(data)
         && isValidChallengeCategory(data)
         && isValidOptionalString(data, 'startedDate', 16)
-        && (data.targetDays is int || data.targetDays is float) && data.targetDays >= 1 && data.targetDays <= 365
+        && (data.targetDays is int || data.targetDays is float) && data.targetDays >= 0 && data.targetDays <= 365
         && data.completedDates is list
         && data.completedDates.size() <= 400
         && (data.completedDates.size() == 0 || (data.completedDates[0] is string && data.completedDates[0].size() == 10))
         && isValidOptionalNumber(data, 'bestStreak', 0, 3650)
         && isValidOptionalString(data, 'reminderTime', 10)
+        && isValidOptionalBool(data, 'notificationsEnabled')
         && isValidOptionalNumber(data, 'durationMinutes', 0, 480)
         && isValidDailyTasks(data)
         && isValidOptionalString(data, 'dailyTaskProgressDate', 16)

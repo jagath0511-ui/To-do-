@@ -197,6 +197,9 @@
           "type": "string",
           "maxLength": 10
         },
+        "notificationsEnabled": {
+          "type": "boolean"
+        },
         "durationMinutes": {
           "type": "number"
         },

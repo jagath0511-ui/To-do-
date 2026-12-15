@@ -3,6 +3,10 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { Bell, CalendarDays, CheckSquare, Moon, Sun, Trophy, Users } from 'lucide-react';
 import { AlertBanner } from './components/AlertBanner';
 import { AuthMenu } from './components/AuthMenu';
+import {
+  ChallengeResetBanner,
+  type MissedChallengeNotice,
+} from './components/ChallengeResetBanner';
 import { ChallengesView } from './components/ChallengesView';
 import { ContactsDrawer } from './components/ContactsDrawer';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -55,6 +59,7 @@ import type {
 } from './types';
 import {
   computeLongestStreak,
+  getChallengeStats,
   getLocalDateKey,
   getTodayDoneTaskIndices,
 } from './utils/challengeStreaks';
@@ -67,12 +72,14 @@ import {
 import {
   loadChallenges,
   loadClassSettings,
+  loadDismissedChallengeResets,
   loadFiredClassAlerts,
   loadReminders,
   loadTheme,
   loadTodos,
   saveChallenges,
   saveClassSettings,
+  saveDismissedChallengeResets,
   saveFiredClassAlerts,
   saveReminders,
   saveTheme,
@@ -116,6 +123,9 @@ export default function App() {
   );
   const [activeAlerts, setActiveAlerts] = useState<ActiveAlert[]>([]);
   const [scheduledAlertsCount, setScheduledAlertsCount] = useState(0);
+  const [dismissedResetMap, setDismissedResetMap] = useState<Record<string, string>>(() =>
+    loadDismissedChallengeResets()
+  );
 
   const firedClassAlertsRef = useRef<Record<string, string>>(loadFiredClassAlerts());
   const todosRef = useRef<TodoItem[]>(todos);
@@ -1247,6 +1257,51 @@ export default function App() {
     setActiveAlerts((prev) => prev.filter((a) => a.id !== alertId));
   };
 
+  const todayDateKey = getLocalDateKey(now);
+
+  const missedChallengeNotices = useMemo<MissedChallengeNotice[]>(() => {
+    const notices: MissedChallengeNotice[] = [];
+    for (const ch of challenges) {
+      if (dismissedResetMap[ch.id] === todayDateKey) continue;
+      const stats = getChallengeStats(ch, now);
+      if (stats.wasResetByMiss) {
+        notices.push({ ch, stats });
+      }
+    }
+    return notices;
+  }, [challenges, dismissedResetMap, now, todayDateKey]);
+
+  const handleDismissResetNotice = useCallback(
+    (challengeId: string) => {
+      const todayKey = getLocalDateKey(new Date());
+      setDismissedResetMap((prev) => {
+        const next: Record<string, string> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (v === todayKey) next[k] = v;
+        }
+        next[challengeId] = todayKey;
+        saveDismissedChallengeResets(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleDismissAllResetNotices = useCallback(() => {
+    const todayKey = getLocalDateKey(new Date());
+    setDismissedResetMap((prev) => {
+      const next: Record<string, string> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (v === todayKey) next[k] = v;
+      }
+      for (const item of missedChallengeNotices) {
+        next[item.ch.id] = todayKey;
+      }
+      saveDismissedChallengeResets(next);
+      return next;
+    });
+  }, [missedChallengeNotices]);
+
   const dueReminderCount = useMemo(
     () =>
       reminders.filter((r) => !r.completed && new Date(r.scheduledAt).getTime() <= now.getTime())
@@ -1400,6 +1455,15 @@ export default function App() {
 
       {/* Main Content Workspace */}
       <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 pt-4 lg:pt-8 pb-28 lg:pb-12">
+        {(tab === 'today' || tab === 'challenges') && missedChallengeNotices.length > 0 && (
+          <ChallengeResetBanner
+            items={missedChallengeNotices}
+            onStartDayOne={handleToggleChallengeToday}
+            onDismissOne={handleDismissResetNotice}
+            onDismissAll={handleDismissAllResetNotices}
+          />
+        )}
+
         {tab === 'today' && (
           <TodayView
             now={now}
@@ -1452,6 +1516,8 @@ export default function App() {
             now={now}
             challenges={challenges}
             notificationStatus={notificationStatus}
+            dismissedResetMap={dismissedResetMap}
+            onDismissResetNotice={handleDismissResetNotice}
             onRequestNotifications={handleRequestNotifications}
             onAddChallenge={handleAddChallenge}
             onToggleToday={handleToggleChallengeToday}

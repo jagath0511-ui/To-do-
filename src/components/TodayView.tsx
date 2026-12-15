@@ -451,6 +451,14 @@ export const TodayView: React.FC<TodayViewProps> = ({
                           <Flame className="h-3 w-3" aria-hidden="true" />
                           Day {stats.currentStreak}
                         </span>
+                        {stats.wasResetByMiss && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-semibold text-[#B43828] dark:text-[#FF9588]">
+                              Missed yesterday · Auto-reset
+                            </span>
+                          </>
+                        )}
                         <span aria-hidden="true">·</span>
                         <span>{subDetail}</span>
                         {stats.bestStreak > 0 && (
